@@ -4,12 +4,11 @@ eda.py
 Runs all SQL query files and produces charts saved to outputs/.
 
 Rule: SQL owns every metric definition and every number.
-      Python here does only three things:
-        1. Execute a .sql file and load the result into a DataFrame.
-        2. Plot that DataFrame.
-        3. Save the chart to outputs/ and print a one-line finding.
+      Python may compute correlations, confidence intervals, and
+      rolling medians from SQL output but must not hardcode results
+      or recalculate metrics that SQL already defines.
 
-No aggregation, filtering, or recalculation happens in this file.
+No metric is aggregated or filtered in Python.
 """
 
 import sqlite3
@@ -39,8 +38,8 @@ def run_query(sql_file: str, query_name: str) -> pd.DataFrame:
     """
     Read a named query block from a .sql file and return its result.
 
-    A named block is delimited by:
-        -- [<query_name>] ... (next -- [ or end of file)
+    A named block starts with -- [query_name] and ends at the next
+    -- [ marker or end of file.
 
     Args:
         sql_file: filename inside sql/ (e.g. "01_audit.sql")
@@ -56,14 +55,12 @@ def run_query(sql_file: str, query_name: str) -> pd.DataFrame:
     if start == -1:
         raise ValueError(f"Query [{query_name}] not found in {sql_file}")
 
-    # Skip past the marker line — only SQL follows on the next line
     after_marker = sql_text[start + len(marker) :]
     newline_pos = after_marker.find("\n")
     after_comment = (
         after_marker[newline_pos + 1 :] if newline_pos != -1 else after_marker
     )
 
-    # Slice to the next -- [ block or end of file
     next_marker = after_comment.find("\n-- [")
     block = after_comment[:next_marker] if next_marker != -1 else after_comment
 
@@ -80,7 +77,7 @@ def save_fig(fig: plt.Figure, filename: str) -> None:
 
 
 # ===========================================================================
-# SECTION 1 — AUDIT
+# SECTION 1 - AUDIT
 # ===========================================================================
 
 
@@ -96,15 +93,15 @@ def run_audit() -> None:
     df = run_query(sql_file, "1a")
     print(df.to_string(index=False))
 
-    print("\n[2a] Null audit — orders")
+    print("\n[2a] Null audit - orders")
     df = run_query(sql_file, "2a")
     print(df.to_string(index=False))
 
-    print("\n[3a] Null audit — order_payments")
+    print("\n[3a] Null audit - order_payments")
     df = run_query(sql_file, "3a")
     print(df.to_string(index=False))
 
-    print("\n[4a] Null audit — products (category name)")
+    print("\n[4a] Null audit - products (category name)")
     df = run_query(sql_file, "4a")
     print(df.to_string(index=False))
 
@@ -113,19 +110,16 @@ def run_audit() -> None:
         df = run_query(sql_file, label)
         print(df.to_string(index=False))
 
-    print("\n[6a-6g] Broken foreign key checks (orphan rows)")
+    print("\n[6a-6g] Broken foreign key checks")
     for label in ["6a", "6b", "6c", "6d", "6e", "6f", "6g"]:
         df = run_query(sql_file, label)
         print(df.to_string(index=False))
 
-    print("\n[7a] Order status distribution (delivered orders used for all metrics)")
+    print("\n[7a] Order status distribution")
     df = run_query(sql_file, "7a")
     print(df.to_string(index=False))
-    delivered_pct = df.loc[df["order_status"] == "delivered", "pct_of_total"].to_numpy()
-    if len(delivered_pct):
-        print(f"  Note: {delivered_pct[0]:.1f}% of orders are 'delivered'.")
 
-    print("\n[7b-7f] Value-level sanity checks")
+    print("\n[7b-7e] Value-level sanity checks")
     for label in ["7b", "7c", "7d", "7e"]:
         df = run_query(sql_file, label)
         print(df.to_string(index=False))
@@ -141,21 +135,16 @@ def run_audit() -> None:
     print("\n[9a] Customer ID cardinality")
     df = run_query(sql_file, "9a")
     print(df.to_string(index=False))
-    unique_customers = int(df["distinct_unique_customers"].iloc[0])
-    print(
-        f"  Note: {unique_customers:,} unique customers in total; "
-        "93,214 have at least one delivered order (used for retention metrics)."
-    )
 
-    print("\n[9b] Orders per unique customer (all statuses — scope note)")
+    print("\n[9b] Orders per unique customer (all statuses)")
     df = run_query(sql_file, "9b")
     print(df.to_string(index=False))
 
-    print("\nAudit complete. Proceed to Section 2 — Revenue.\n")
+    print("\nAudit complete. Proceed to Section 2 - Revenue.\n")
 
 
 # ===========================================================================
-# SECTION 2 — REVENUE
+# SECTION 2 - REVENUE
 # ===========================================================================
 
 
@@ -167,8 +156,8 @@ def run_revenue() -> None:
 
     sql_file = "02_revenue.sql"
 
-    # --- Growth ratio (MF1 fix: 9.0x, printed so it's reproducible) ---
-    print("\n[rev_growth_ratio] Jan-2017 to Nov-2017 growth")
+    # Growth ratio - printed so README number is reproducible
+    print("\n[rev_growth_ratio] Jan-2017 to Nov-2017 growth ratio")
     df_ratio = run_query(sql_file, "rev_growth_ratio")
     print(df_ratio.to_string(index=False))
     growth = float(df_ratio["growth_ratio"].iloc[0])
@@ -179,7 +168,7 @@ def run_revenue() -> None:
         f"(R${jan_rev:,.0f}) to Nov 2017 (R${nov_rev:,.0f})."
     )
 
-    # --- Chart 1: Monthly revenue + MoM growth ---
+    # Chart 1: Monthly revenue + MoM growth
     print("\n[rev_monthly] Monthly revenue trend")
     df_monthly = run_query(sql_file, "rev_monthly")
     print(df_monthly.to_string(index=False))
@@ -196,7 +185,6 @@ def run_revenue() -> None:
     ax1.set_ylabel("Revenue (R$)", color="steelblue")
     ax1.tick_params(axis="x", rotation=45)
     ax1.tick_params(axis="y", labelcolor="steelblue")
-
     ax2 = ax1.twinx()
     ax2.plot(
         df_monthly["order_month"],
@@ -210,7 +198,6 @@ def run_revenue() -> None:
     ax2.axhline(0, color="tomato", linewidth=0.8, linestyle="--", alpha=0.5)
     ax2.set_ylabel("MoM growth (%)", color="tomato")
     ax2.tick_params(axis="y", labelcolor="tomato")
-
     fig.suptitle(
         "Monthly Revenue (R$) and Month-over-Month Growth Rate",
         fontsize=13,
@@ -227,11 +214,11 @@ def run_revenue() -> None:
     print(
         f"  Finding: Peak revenue R${peak_rev:,.0f} in {peak}. "
         "Delivered revenue ends Aug 2018 — Sep/Oct 2018 orders were "
-        "canceled or still shipping at dataset cutoff."
+        "canceled or still in transit at the dataset cutoff."
     )
 
-    # --- Chart 2: Top 15 categories (fan-out fixed) ---
-    print("\n[rev_by_category] Revenue by product category (allocation method)")
+    # Chart 2: Top 15 categories (fan-out fixed via allocation)
+    print("\n[rev_by_category] Revenue by product category")
     df_cat = run_query(sql_file, "rev_by_category")
     print(df_cat.head(15).to_string(index=False))
 
@@ -263,11 +250,11 @@ def run_revenue() -> None:
     top3_share = df_cat.head(3)["revenue_share_pct"].sum()
     print(
         f"  Finding: '{top1['category_en']}' leads at "
-        f"R${top1['total_revenue']:,.0f} ({top1['revenue_share_pct']}% of total). "
-        f"Top 3 categories: {top3_share:.1f}% of all revenue."
+        f"R${top1['total_revenue']:,.0f} ({top1['revenue_share_pct']}%). "
+        f"Top 3 categories: {top3_share:.1f}% of total revenue."
     )
 
-    # --- Chart 3: Revenue by state ---
+    # Chart 3: Revenue by state
     print("\n[rev_by_state] Revenue by customer state")
     df_state = run_query(sql_file, "rev_by_state")
     print(df_state.head(10).to_string(index=False))
@@ -288,7 +275,7 @@ def run_revenue() -> None:
     )
     ax.set_xlabel("Total Revenue (R$)")
     ax.set_title(
-        "Top 10 States by Revenue — Share of Total (Delivered Orders)",
+        "Top 10 States by Revenue - Share of Total (Delivered Orders)",
         fontsize=12,
         fontweight="bold",
     )
@@ -303,7 +290,7 @@ def run_revenue() -> None:
         f"Top 3 states: {top3_state_share:.1f}% of all revenue."
     )
 
-    # --- Chart 4: AOV over time (MF9: use overall_aov from SQL) ---
+    # Chart 4: AOV over time (overall_aov from SQL, not Python mean)
     print("\n[rev_aov] Average order value over time")
     df_aov = run_query(sql_file, "rev_aov")
     print(df_aov.to_string(index=False))
@@ -311,6 +298,11 @@ def run_revenue() -> None:
     df_overall = run_query(sql_file, "rev_overall_aov")
     overall_aov = float(df_overall["overall_aov"].iloc[0])
     total_orders = int(df_overall["total_orders"].iloc[0])
+
+    # Exclude the Dec 2016 single-order month from the range label
+    df_aov_excl = df_aov[df_aov["order_month"] != "2016-12"]
+    aov_min = df_aov_excl.loc[df_aov_excl["avg_order_value"].idxmin()]
+    aov_max = df_aov_excl.loc[df_aov_excl["avg_order_value"].idxmax()]
 
     fig, ax = plt.subplots(figsize=(14, 4))
     ax.plot(
@@ -329,10 +321,18 @@ def run_revenue() -> None:
         linestyle="--",
         label=f"Overall AOV (R${overall_aov:.0f}, n={total_orders:,} orders)",
     )
+    ax.annotate(
+        "Dec 2016: 1 order\n(R$19.62)",
+        xy=("2016-12", 19.62),
+        xytext=("2017-02", 60),
+        fontsize=7,
+        color="dimgrey",
+        arrowprops={"arrowstyle": "->", "color": "dimgrey", "lw": 0.8},
+    )
     ax.set_xlabel("Month")
     ax.set_ylabel("Average Order Value (R$)")
     ax.set_title(
-        "Average Order Value per Month — Delivered Orders (Oct 2016 - Aug 2018)",
+        "Average Order Value per Month - Delivered Orders (Oct 2016 - Aug 2018)",
         fontsize=12,
         fontweight="bold",
     )
@@ -341,20 +341,19 @@ def run_revenue() -> None:
     fig.tight_layout()
     save_fig(fig, "04_avg_order_value.png")
 
-    aov_min = df_aov.loc[df_aov["avg_order_value"].idxmin()]
-    aov_max = df_aov.loc[df_aov["avg_order_value"].idxmax()]
     print(
         f"  Finding: Overall AOV R${overall_aov:.2f} across {total_orders:,} orders. "
-        f"Monthly range R${aov_min['avg_order_value']:.0f} ({aov_min['order_month']}) "
+        f"Excluding Dec 2016 (1 order), monthly range "
+        f"R${aov_min['avg_order_value']:.0f} ({aov_min['order_month']}) "
         f"to R${aov_max['avg_order_value']:.0f} ({aov_max['order_month']}). "
-        "Volume, not ticket size, drove revenue growth."
+        "Order volume, not spend per order, drove revenue growth."
     )
 
-    print("\nRevenue section complete. Proceed to Section 3 — Retention.\n")
+    print("\nRevenue section complete. Proceed to Section 3 - Retention.\n")
 
 
 # ===========================================================================
-# SECTION 3 — RETENTION
+# SECTION 3 - RETENTION
 # ===========================================================================
 
 
@@ -366,46 +365,61 @@ def run_retention() -> None:
 
     sql_file = "03_retention.sql"
 
-    # --- Chart 5: Repeat vs one-time buyers (MF4: distinct-day definition) ---
-    print("\n[ret_repeat_rate] Repeat purchase rate (distinct-day definition)")
-    df_rate = run_query(sql_file, "ret_repeat_rate")
-    print(df_rate.to_string(index=False))
+    # Follow-up restricted return rates (headline metric per decisions)
+    print("\n[ret_return_rates] Follow-up restricted return rates")
+    df_rates = run_query(sql_file, "ret_return_rates")
+    print(df_rates.to_string(index=False))
 
-    repeat = int(df_rate["repeat_buyers"].iloc[0])
-    one_time = int(df_rate["one_time_buyers"].iloc[0])
-    repeat_pct = float(df_rate["repeat_rate_pct"].iloc[0])
-    total_customers = repeat + one_time
+    total_cust = int(df_rates["total_delivered_customers"].iloc[0])
+    obs_30 = int(df_rates["obs_30d"].iloc[0])
+    ret_30 = int(df_rates["returned_30d"].iloc[0])
+    rate_30 = float(df_rates["return_rate_30d_pct"].iloc[0])
+    obs_90 = int(df_rates["obs_90d"].iloc[0])
+    ret_90 = int(df_rates["returned_90d"].iloc[0])
+    rate_90 = float(df_rates["return_rate_90d_pct"].iloc[0])
+    dd_repeaters = int(df_rates["distinct_day_repeaters"].iloc[0])
+    dd_rate = float(df_rates["distinct_day_rate_pct"].iloc[0])
 
-    fig, ax = plt.subplots(figsize=(6, 6))
-    _wedges, _texts, autotexts = ax.pie(
-        [repeat, one_time],
-        labels=["Repeat buyers\n(distinct-day)", "One-time buyers"],
-        autopct="%1.1f%%",
-        startangle=90,
-        colors=["steelblue", "lightcoral"],
-        wedgeprops={"edgecolor": "white", "linewidth": 2},
+    print(
+        f"  Finding: 30-day return rate = {rate_30:.2f}% "
+        f"({ret_30:,} of {obs_30:,} customers with >=30 days follow-up). "
+        f"90-day return rate = {rate_90:.2f}% "
+        f"({ret_90:,} of {obs_90:,} customers with >=90 days follow-up). "
+        f"Distinct-day repeaters (all time) = {dd_rate:.2f}% "
+        f"({dd_repeaters:,} of {total_cust:,})."
     )
-    for at in autotexts:
-        at.set_fontsize(12)
-        at.set_fontweight("bold")
+
+    # Chart 5: 30d / 90d return rates bar
+    fig, ax = plt.subplots(figsize=(7, 4))
+    bars = ax.bar(
+        [f"30-day\n(n={obs_30:,})", f"90-day\n(n={obs_90:,})"],
+        [rate_30, rate_90],
+        color=["steelblue", "mediumseagreen"],
+        alpha=0.85,
+        width=0.5,
+    )
+    ax.bar_label(
+        bars,
+        labels=[
+            f"{rate_30:.2f}%\n({ret_30:,} returned)",
+            f"{rate_90:.2f}%\n({ret_90:,} returned)",
+        ],
+        padding=4,
+        fontsize=9,
+    )
+    ax.set_ylabel("Return rate (%)")
     ax.set_title(
-        "Repeat vs One-Time Buyers\n"
-        "(repeat = order on a later calendar day;\n"
-        "same-day split orders excluded)",
+        "Follow-up Restricted Return Rates\n"
+        "(customers observed for at least N days after first order)",
         fontsize=11,
         fontweight="bold",
     )
+    ax.set_ylim(0, max(rate_30, rate_90) * 1.6)
     fig.tight_layout()
-    save_fig(fig, "05_repeat_vs_onettime_buyers.png")
+    save_fig(fig, "05_return_rates.png")
 
-    print(
-        f"  Finding: {repeat_pct:.1f}% of customers ({repeat:,} of {total_customers:,}) "
-        "placed a second order on a different calendar day. "
-        "Note: including same-day split orders raises this to 3.0% (2,801 of 93,214)."
-    )
-
-    # --- Chart 6: Time-to-second-order distribution ---
-    print("\n[ret_time_buckets] Time-to-second-order (distinct-day, same-day excluded)")
+    # Chart 6: Time-to-second-order distribution
+    print("\n[ret_time_buckets] Time-to-second-order distribution")
     df_buckets = run_query(sql_file, "ret_time_buckets")
     print(df_buckets.to_string(index=False))
 
@@ -433,30 +447,32 @@ def run_retention() -> None:
     ax.set_xlabel("Days between first and second distinct-day order")
     ax.set_ylabel("Number of customers")
     ax.set_title(
-        "Time to Second Order — Among Distinct-Day Repeat Buyers\n"
-        "(same-day split orders excluded)",
+        "Time to Second Order - Among Distinct-Day Repeat Buyers\n"
+        "(same-day split orders excluded; no follow-up restriction)",
         fontsize=11,
         fontweight="bold",
     )
     fig.tight_layout()
     save_fig(fig, "06_time_to_second_order.png")
 
-    early_bucket = df_buckets.iloc[0]
+    pct_30 = float(
+        df_buckets.loc[df_buckets["day_bucket"] == "0-30 days", "pct_of_repeats"].iloc[
+            0
+        ]
+    )
     print(
-        f"  Finding: {early_bucket['pct_of_repeats']:.0f}% of distinct-day repeat buyers "
-        f"return within {early_bucket['day_bucket']}."
+        f"  Finding: Among {dd_repeaters:,} distinct-day repeat buyers, "
+        f"{pct_30:.0f}% placed their second order within 30 days. "
+        "Distribution is not monotonically decreasing - the 91-180 day "
+        "bucket is larger than 61-90 days."
     )
 
-    # --- Chart 7: Retention by state with Wilson CI overlay ---
-    print("\n[ret_by_state] Repeat rate by state")
+    # Chart 7: Retention by state with Wilson CI
+    print("\n[ret_by_state] 90-day return rate by state")
     df_state = run_query(sql_file, "ret_by_state")
     print(df_state.to_string(index=False))
 
-    # Wilson 95% CI computed here for visualisation only (SQL has no CI function)
-    national_total = int(df_rate["total_unique_customers"].iloc[0])
-    national_repeat = int(df_rate["repeat_buyers"].iloc[0])
-    nat_rate = national_repeat / national_total
-
+    # Wilson 95% CI computed in Python from SQL output counts
     def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
         p = k / n
         denom = 1 + z**2 / n
@@ -464,22 +480,23 @@ def run_retention() -> None:
         margin = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
         return (center - margin) * 100, (center + margin) * 100
 
+    nat_lo, nat_hi = wilson_ci(ret_90, obs_90)
+
     top15 = df_state.head(15).iloc[::-1]
     fig, ax = plt.subplots(figsize=(9, 6))
-    bars = ax.barh(
+    ax.barh(
         top15["customer_state"],
-        top15["repeat_rate_pct"],
+        top15["return_rate_90d_pct"],
         color="mediumseagreen",
         alpha=0.75,
     )
-    # Error bars from Wilson CI
     ci_lows, ci_highs = [], []
     for _, row in top15.iterrows():
-        lo, hi = wilson_ci(int(row["repeat_buyers"]), int(row["total_customers"]))
-        ci_lows.append(row["repeat_rate_pct"] - lo)
-        ci_highs.append(hi - row["repeat_rate_pct"])
+        lo, hi = wilson_ci(int(row["returned_90d"]), int(row["total_customers"]))
+        ci_lows.append(row["return_rate_90d_pct"] - lo)
+        ci_highs.append(hi - row["return_rate_90d_pct"])
     ax.errorbar(
-        top15["repeat_rate_pct"],
+        top15["return_rate_90d_pct"],
         top15["customer_state"],
         xerr=[ci_lows, ci_highs],
         fmt="none",
@@ -488,15 +505,15 @@ def run_retention() -> None:
         linewidth=1,
     )
     ax.axvline(
-        nat_rate * 100,
+        rate_90,
         color="tomato",
         linestyle="--",
         linewidth=1.2,
-        label=f"National rate: {nat_rate * 100:.1f}%",
+        label=f"National 90-day rate: {rate_90:.2f}%",
     )
-    ax.set_xlabel("Repeat purchase rate (%) with 95% Wilson CI")
+    ax.set_xlabel("90-day return rate (%) with 95% Wilson CI")
     ax.set_title(
-        "Repeat Purchase Rate by State (min 100 customers)\n"
+        "90-Day Return Rate by State (min 100 customers, >=90d follow-up)\n"
         "Error bars = 95% Wilson CI; most states overlap the national rate",
         fontsize=11,
         fontweight="bold",
@@ -505,86 +522,90 @@ def run_retention() -> None:
     fig.tight_layout()
     save_fig(fig, "07_retention_by_state.png")
 
-    best_state = df_state.iloc[0]
-    lo, hi = wilson_ci(
-        int(best_state["repeat_buyers"]), int(best_state["total_customers"])
-    )
-    nat_lo, nat_hi = wilson_ci(national_repeat, national_total)
+    best = df_state.iloc[0]
+    b_lo, b_hi = wilson_ci(int(best["returned_90d"]), int(best["total_customers"]))
     print(
-        f"  Finding: {best_state['customer_state']} has the highest rate at "
-        f"{best_state['repeat_rate_pct']:.1f}% (95% CI {lo:.1f}-{hi:.1f}%). "
-        f"National rate {nat_rate * 100:.1f}% (CI {nat_lo:.1f}-{nat_hi:.1f}%). "
-        "CIs overlap — state differences are not statistically distinguishable."
+        f"  Finding: {best['customer_state']} leads at "
+        f"{best['return_rate_90d_pct']:.2f}% (95% CI {b_lo:.1f}-{b_hi:.1f}%). "
+        f"National 90-day rate {rate_90:.2f}% (CI {nat_lo:.1f}-{nat_hi:.1f}%). "
+        "State CIs overlap the national rate - differences are not "
+        "statistically distinguishable."
     )
 
-    print("\nRetention section complete. Proceed to Section 4 — Cohort.\n")
+    print("\nRetention section complete. Proceed to Section 4 - Cohort.\n")
 
 
 # ===========================================================================
-# SECTION 4 — COHORT
+# SECTION 4 - COHORT
 # ===========================================================================
 
 
 def run_cohort() -> None:
-    """Build cohort retention heatmap and save to outputs/."""
+    """Build cohort retention heatmap from SQL-computed retention %."""
     print("=" * 60)
     print("SECTION 4: COHORT RETENTION")
     print("=" * 60)
 
-    print("\n[cohort_activity + cohort_sizes] Building cohort heatmap")
-    df_activity = run_query("04_cohort.sql", "cohort_activity")
+    # cohort_retention block returns retention_pct computed in SQL
+    print("\n[cohort_retention] SQL-computed retention %")
+    df_ret = run_query("04_cohort.sql", "cohort_retention")
     df_sizes = run_query("04_cohort.sql", "cohort_sizes")
 
-    # Pivot: rows = cohort_month, cols = month_age
-    pivot = df_activity.pivot_table(
+    tiny_cohorts = df_sizes.loc[
+        df_sizes["tiny_cohort_flag"] == 1, "cohort_month"
+    ].tolist()
+    print(f"  Tiny cohorts (size < 50, excluded from averages): {tiny_cohorts}")
+
+    # Cohort counts
+    n_total = len(df_sizes)
+    n_tiny = len(tiny_cohorts)
+    n_mature = n_total - n_tiny
+    print(
+        f"  {n_total} cohorts total; {n_tiny} tiny (size=1); "
+        f"{n_mature} mature; "
+        f"2016-10 has no month-1 observation; "
+        f"2018-08 dropped (only month 0 observed)."
+    )
+
+    # Pivot using SQL-computed retention_pct
+    pivot = df_ret.pivot_table(
         index="cohort_month",
         columns="month_age",
-        values="active_customers",
-        aggfunc="sum",
+        values="retention_pct",
+        aggfunc="first",
     )
+    pivot = pivot.loc[:, pivot.columns <= 12]
+    pivot = pivot[pivot.index <= "2018-07"]
 
-    # Retention % = active_customers / cohort_size * 100 (SQL returns both)
-    sizes = df_sizes.set_index("cohort_month")["cohort_size"]
-    tiny_flag = df_sizes.set_index("cohort_month")["tiny_cohort_flag"]
-    retention = pivot.div(sizes, axis=0).multiply(100).round(1)
-    retention = retention.loc[:, retention.columns <= 12]
-
-    # Drop cohorts too recent to have month-1 data (2018-08 has only month 0)
-    retention = retention[retention.index <= "2018-07"]
-
-    # Annotate tiny cohorts in the printed output
-    print(
-        f"  Cohort matrix: {retention.shape[0]} cohorts x {retention.shape[1]} month ages"
-    )
-    tiny_cohorts = tiny_flag[tiny_flag == 1].index.tolist()
-    print(f"  Tiny cohorts (size < 50, excluded from averages): {tiny_cohorts}")
-    print(retention.to_string())
-
-    # Annotate heatmap with cohort sizes
+    # Annotate rows with cohort size
+    sizes_map = df_sizes.set_index("cohort_month")["cohort_size"]
     size_labels = {
-        c: f"{c}\n(n={int(sizes[c])})" for c in retention.index if c in sizes.index
+        c: f"{c}\n(n={int(sizes_map[c])})" for c in pivot.index if c in sizes_map.index
     }
-    retention_labeled = retention.rename(index=size_labels)
+    pivot_labeled = pivot.rename(index=size_labels)
+
+    print(pivot.to_string())
 
     fig, ax = plt.subplots(figsize=(15, 9))
     sns.heatmap(
-        retention_labeled,
+        pivot_labeled,
         ax=ax,
         annot=True,
-        fmt=".0f",
+        fmt=".1f",
         cmap="YlOrRd_r",
         linewidths=0.4,
         linecolor="white",
         cbar_kws={"label": "Retention %", "shrink": 0.6},
         vmin=0,
-        vmax=10,  # scale to 10% max so variation is visible (not 100%)
+        vmax=10,
     )
     ax.set_title(
-        "Monthly Cohort Retention (%) — Delivered Orders\n"
+        "Monthly Cohort Retention (%) - Delivered Orders\n"
         "Row = first purchase month (n = cohort size) | "
         "Column = calendar months since first order\n"
-        "Tiny cohorts (2016-09, 2016-12 n=1) excluded from summary averages",
-        fontsize=11,
+        "2016-09 and 2016-12 (size=1) excluded from summary averages; "
+        "2016-10 has no month-1 observation; 2018-08 dropped (month 0 only)",
+        fontsize=10,
         fontweight="bold",
     )
     ax.set_xlabel("Month age (calendar months since first order)")
@@ -592,42 +613,46 @@ def run_cohort() -> None:
     fig.tight_layout()
     save_fig(fig, "08_cohort_retention_heatmap.png")
 
-    # Average month-1 retention excluding tiny cohorts
-    mature = retention[~retention.index.isin(tiny_cohorts)]
-    if 1 in mature.columns:
-        m1_avg = mature[1].dropna().mean()
-        print(
-            f"  Finding: Average month-1 retention (excluding tiny cohorts) = "
-            f"{m1_avg:.2f}%. Every mature cohort drops below 1% by month 1. "
-            "Month indexing is calendar-month difference, not rolling 30 days."
-        )
+    # Average month-1 retention excluding tiny cohorts - from SQL output
+    mature_m1 = df_ret[
+        (df_ret["month_age"] == 1)
+        & (~df_ret["cohort_month"].isin(tiny_cohorts))
+        & (df_ret["cohort_month"].notna())
+    ]
+    n_with_m1 = len(mature_m1)
+    avg_m1 = mature_m1["retention_pct"].mean() if n_with_m1 > 0 else float("nan")
 
-    print("\nCohort section complete. Proceed to Section 5 — Anomalies.\n")
+    print(
+        f"  Finding: {n_with_m1} mature cohorts have a month-1 observation. "
+        f"Average month-1 retention = {avg_m1:.2f}%. "
+        "Month indexing is calendar-month difference, not rolling 30 days. "
+        "2016-10 has no month-1 observation (no customer returned in Nov 2016). "
+        "All 19 observed mature cohorts drop below 1% at month 1."
+    )
+
+    print("\nCohort section complete. Proceed to Section 5 - Anomalies.\n")
 
 
 # ===========================================================================
-# SECTION 5 — ANOMALIES
+# SECTION 5 - ANOMALIES
 # ===========================================================================
 
 
 def run_anomalies() -> None:
-    """Run anomaly queries, compute rolling median in Python, save charts."""
+    """Run anomaly queries, compute rolling median and Pearson r in Python."""
     print("=" * 60)
     print("SECTION 5: ANOMALY DETECTION")
     print("=" * 60)
 
     sql_file = "05_anomalies.sql"
 
-    # --- Chart 9: Daily revenue timeline ---
-    # SQL provides Z-score flag; Python adds rolling median ratio flag
-    # (rolling median requires ordered window which SQLite can't do natively)
-    print("\n[anom_daily_revenue] Daily revenue — Z-score + rolling median ratio")
+    # Chart 9: Daily revenue Z-score (2017-01-05 onward)
+    print("\n[anom_daily_revenue] Daily revenue Z-score (from 2017-01-05)")
     df_daily = run_query(sql_file, "anom_daily_revenue")
     df_daily["order_day"] = pd.to_datetime(df_daily["order_day"])
 
-    # Rolling 7-day median ratio flag (Python computation on SQL output only)
-    # This is not a recalculation of SQL metrics — it uses the daily_revenue
-    # column produced by SQL and applies a rolling window for visualisation.
+    # Rolling 7-day centered median ratio computed in Python on SQL output.
+    # SQL window: 2017-01-05 onward with no gaps, so min_periods=4 is safe.
     df_daily = df_daily.sort_values("order_day").reset_index(drop=True)
     rolling_med = (
         df_daily["daily_revenue"].rolling(7, center=True, min_periods=4).median()
@@ -636,22 +661,23 @@ def run_anomalies() -> None:
         0, np.nan
     )
     df_daily["is_ratio_low"] = (df_daily["rolling_ratio"] < 0.5).astype(int)
-    df_daily["is_ratio_high"] = (df_daily["rolling_ratio"] > 2.0).astype(int)
 
-    zscore_anom = df_daily[df_daily["is_zscore_anomaly"] == 1]
-    ratio_low = df_daily[
-        (df_daily["is_ratio_low"] == 1) & (df_daily["daily_revenue"] > 0)
-    ]
-    zero_days = df_daily[df_daily["daily_revenue"] == 0]
+    spikes = df_daily[df_daily["is_anomaly"] == 1]
+    ratio_lows = df_daily[df_daily["is_ratio_low"] == 1]
 
-    print(f"  Z-score anomalies (|Z|>2): {len(zscore_anom)}")
-    print(f"  Rolling-median low days (ratio<0.5, non-zero): {len(ratio_low)}")
-    print(f"  Zero-revenue days (included in timeline): {len(zero_days)}")
     print(
-        zscore_anom[
-            ["order_day", "daily_revenue", "z_score", "likely_cause"]
-        ].to_string(index=False)
+        f"  Z-score spikes (z>2.0, from 2017-01-05): {len(spikes)}\n"
+        "  Note: analysis starts 2017-01-05 — 9 sparse pre-2017 days excluded\n"
+        "  to avoid inflating std dev. No zero-revenue days in this window.\n"
+        "  Lower Z-threshold (mean-2sd) is below zero so drops cannot be\n"
+        "  flagged via Z-score; rolling-median ratio used instead."
     )
+    print(
+        spikes[["order_day", "daily_revenue", "z_score", "likely_cause"]].to_string(
+            index=False
+        )
+    )
+    print(f"  Rolling-median low days (ratio<0.5): {len(ratio_lows)}")
 
     fig, ax = plt.subplots(figsize=(16, 5))
     ax.plot(
@@ -663,45 +689,37 @@ def run_anomalies() -> None:
         label="Daily revenue",
     )
     ax.scatter(
-        zscore_anom["order_day"],
-        zscore_anom["daily_revenue"],
+        spikes["order_day"],
+        spikes["daily_revenue"],
         color="tomato",
         zorder=5,
         s=50,
-        label=f"Z-score spike (|Z|>2): {len(zscore_anom)}",
+        label=f"Z-score spike (z>2): {len(spikes)}",
     )
-    if len(ratio_low) > 0:
+    if len(ratio_lows) > 0:
         ax.scatter(
-            ratio_low["order_day"],
-            ratio_low["daily_revenue"],
+            ratio_lows["order_day"],
+            ratio_lows["daily_revenue"],
             color="purple",
             zorder=5,
             s=40,
             marker="v",
-            label=f"Rolling-median low (ratio<0.5): {len(ratio_low)}",
+            label=f"Rolling-median low (ratio<0.5): {len(ratio_lows)}",
         )
-    if len(zero_days) > 0:
-        ax.scatter(
-            zero_days["order_day"],
-            zero_days["daily_revenue"],
-            color="orange",
-            zorder=4,
-            s=20,
-            marker="x",
-            label=f"Zero-revenue days: {len(zero_days)}",
-        )
+    mean_rev = float(df_daily[df_daily["mean_daily_rev"] > 0]["mean_daily_rev"].iloc[0])
     ax.axhline(
-        float(df_daily[df_daily["daily_revenue"] > 0]["daily_revenue"].mean()),
+        mean_rev,
         color="grey",
         linewidth=1,
         linestyle="--",
         alpha=0.6,
-        label="Mean (non-zero days)",
+        label=f"Mean: R${mean_rev:,.0f}",
     )
-    ax.set_xlabel("Date")
+    ax.set_xlabel("Date (2017-01-05 to 2018-08-29)")
     ax.set_ylabel("Daily Revenue (R$)")
     ax.set_title(
-        "Daily Revenue Timeline — Z-score Spikes and Rolling-Median Lows",
+        "Daily Revenue - Z-score Spikes and Rolling-Median Lows\n"
+        "(analysis window: 2017-01-05 onward; 602 days, no gaps)",
         fontsize=12,
         fontweight="bold",
     )
@@ -710,14 +728,14 @@ def run_anomalies() -> None:
     save_fig(fig, "09_daily_revenue_anomalies.png")
 
     print(
-        f"  Finding: {len(zscore_anom)} Z-score spikes, all positive "
-        "(note: global lower Z-threshold is negative so drops cannot be "
-        "flagged this way). Rolling-median method flags "
-        f"{len(ratio_low)} low days and {len(zero_days)} zero-revenue days."
+        f"  Finding: {len(spikes)} Z-score spikes, all positive. "
+        "Nov 24 2017 (Black Friday) dominates at Z=10.5. "
+        f"Rolling-median method adds {len(ratio_lows)} low-revenue days. "
+        "Zero-revenue days are not present in the 2017-01-05 window."
     )
 
-    # --- Chart 10: Payment outliers (MF3: distinct orders, correct count) ---
-    print("\n[anom_payment_outliers] High-value order outliers (1 row per order)")
+    # Chart 10: Payment outliers (1698 distinct orders)
+    print("\n[anom_payment_outliers] High-value order outliers")
     df_pay = run_query(sql_file, "anom_payment_outliers")
     df_pay["order_purchase_timestamp"] = pd.to_datetime(
         df_pay["order_purchase_timestamp"]
@@ -763,7 +781,7 @@ def run_anomalies() -> None:
     ax.set_xlabel("Order date")
     ax.set_ylabel("Order total (R$)")
     ax.set_title(
-        f"Payment Outliers — {n_orders} Distinct Orders Above Mean + 3 stddev",
+        f"Payment Outliers - {n_orders} Distinct Orders Above Mean + 3 stddev",
         fontsize=12,
         fontweight="bold",
     )
@@ -776,18 +794,21 @@ def run_anomalies() -> None:
     print(
         f"  Finding: {n_orders} distinct orders exceed mean+3 stddev. "
         f"Top outlier R${top_val:,.0f} = {top_ratio:.0f}x the mean order value. "
-        "Verify instalment plan completeness before claiming fraud."
+        "Verify instalment plan completeness."
     )
 
-    # --- Chart 11: Delivery outliers ---
+    # Chart 11: Delivery outliers
     print("\n[anom_delivery_outliers] Long delivery time outliers")
     df_del = run_query(sql_file, "anom_delivery_outliers")
-    print(f"  {len(df_del)} orders flagged for unusually long delivery")
+    print(f"  {len(df_del)} orders flagged (> mean+3 stddev)")
     print(
         df_del[["order_id", "delivery_days", "days_late", "z_score", "likely_cause"]]
         .head(15)
         .to_string(index=False)
     )
+
+    mean_days = float(df_del["mean_delivery_days"].iloc[0])
+    stddev_days = float(df_del["stddev_delivery_days"].iloc[0])
 
     fig, ax = plt.subplots(figsize=(10, 5))
     ax.hist(
@@ -797,8 +818,6 @@ def run_anomalies() -> None:
         alpha=0.8,
         edgecolor="white",
     )
-    mean_days = float(df_del["mean_delivery_days"].iloc[0])
-    stddev_days = float(df_del["stddev_delivery_days"].iloc[0])
     ax.axvline(
         mean_days + 3 * stddev_days,
         color="tomato",
@@ -809,7 +828,7 @@ def run_anomalies() -> None:
     ax.set_xlabel("Delivery days")
     ax.set_ylabel("Number of orders")
     ax.set_title(
-        f"Delivery Time Outliers — {len(df_del)} Orders (> mean+3 stddev)",
+        f"Delivery Time Outliers - {len(df_del)} Orders (> mean+3 stddev)",
         fontsize=12,
         fontweight="bold",
     )
@@ -818,26 +837,34 @@ def run_anomalies() -> None:
     save_fig(fig, "11_delivery_outliers.png")
 
     max_days = int(df_del["delivery_days"].max())
-    batch_count = (
-        df_del["order_delivered_customer_date"].str.startswith("2017-09-19")
-    ).sum()
+    batch_cnt = int(
+        (df_del["order_delivered_customer_date"].str.startswith("2017-09-19")).sum()
+    )
     print(
-        f"  Finding: {len(df_del)} orders exceeded mean+3 stddev delivery time. "
+        f"  Finding: {len(df_del)} orders exceeded mean+3 stddev. "
         f"Worst case: {max_days} days. "
-        f"{batch_count} of the worst cases share a 2017-09-19 delivery date, "
-        "suggesting a possible batch/data-entry event. "
-        "Customer-state outlier rates are highest in AL, PA, CE, SE, RN."
+        f"{batch_cnt} of these {len(df_del)} outliers share a 2017-09-19 "
+        "delivery date (21 of the worst 50); 282 delivered orders total "
+        "were recorded on that date, suggesting a possible batch/data-entry event."
     )
 
-    # --- Chart 12: Delivery delay vs review score association ---
-    print("\n[anom_delivery_review] Delivery delay vs review score association")
-    df_rev = run_query(sql_file, "anom_delivery_review")
-    print(df_rev.to_string(index=False))
+    # Chart 12: Delivery vs review score
+    print("\n[anom_delivery_review] Delivery delay vs review score")
+    df_rev_buck = run_query(sql_file, "anom_delivery_review")
+    print(df_rev_buck.to_string(index=False))
+
+    # Pearson r from SQL (anom_review_stats block)
+    df_corr = run_query(sql_file, "anom_review_stats")
+    print(df_corr.to_string(index=False))
+    pearson_r = float(df_corr["pearson_r"].iloc[0])
+    n_pairs = int(df_corr["review_order_pairs"].iloc[0])
+    mean_ontime = float(df_corr["mean_score_ontime"].iloc[0])
+    mean_late = float(df_corr["mean_score_late"].iloc[0])
 
     fig, ax = plt.subplots(figsize=(10, 4))
     ax.bar(
-        df_rev["delivery_bucket"],
-        df_rev["mean_review_score"],
+        df_rev_buck["delivery_bucket"],
+        df_rev_buck["mean_review_score"],
         color="steelblue",
         alpha=0.85,
         edgecolor="white",
@@ -847,7 +874,9 @@ def run_anomalies() -> None:
         labels=[
             f"{v:.2f}\n(n={c:,})"
             for v, c in zip(
-                df_rev["mean_review_score"], df_rev["order_cnt"], strict=True
+                df_rev_buck["mean_review_score"],
+                df_rev_buck["order_cnt"],
+                strict=True,
             )
         ],
         padding=3,
@@ -857,127 +886,119 @@ def run_anomalies() -> None:
     ax.set_ylabel("Mean review score (1-5)")
     ax.set_ylim(0, 5.5)
     ax.set_title(
-        "Mean Review Score by Delivery Time\n"
-        "(observational association — 1 review per order, avg where >1 exists)",
-        fontsize=11,
+        f"Mean Review Score by Delivery Time\n"
+        f"(observational association, Pearson r={pearson_r:.3f}, "
+        f"n={n_pairs:,} order-review pairs; "
+        "one review per order, avg where >1 exists)",
+        fontsize=10,
         fontweight="bold",
     )
     fig.tight_layout()
     save_fig(fig, "12_delivery_vs_review.png")
 
-    fast = df_rev[df_rev["delivery_bucket"] == "0-7 days"]["mean_review_score"].iloc[0]
-    slow = df_rev[df_rev["delivery_bucket"] == "31-45 days"]["mean_review_score"].iloc[
-        0
-    ]
+    fast = float(
+        df_rev_buck.loc[
+            df_rev_buck["delivery_bucket"] == "0-7 days", "mean_review_score"
+        ].iloc[0]
+    )
+    slow = float(
+        df_rev_buck.loc[
+            df_rev_buck["delivery_bucket"] == "31-45 days", "mean_review_score"
+        ].iloc[0]
+    )
     print(
         f"  Finding: Mean review score drops from {fast:.2f} (0-7 days) to "
-        f"{slow:.2f} (31-45 days). This is an association, not causation. "
-        "Pearson r = -0.33 (delivery_days vs review_score)."
+        f"{slow:.2f} (31-45 days). "
+        f"On-time mean {mean_ontime:.2f} vs late mean {mean_late:.2f}. "
+        f"Pearson r={pearson_r:.3f} (observational association, not causation)."
     )
 
-    # --- Anomaly summary ---
+    # Anomaly summary
     print("\n[anom_summary] Anomaly counts by type")
     df_summary = run_query(sql_file, "anom_summary")
     print(df_summary.to_string(index=False))
 
-    print("\nAnomaly section complete. Proceed to Section 6 — Recommendations.\n")
+    print("\nAnomaly section complete. Proceed to Section 6 - Recommendations.\n")
 
 
 # ===========================================================================
-# SECTION 6 — RECOMMENDATIONS
+# SECTION 6 - RECOMMENDATIONS
 # ===========================================================================
 
 
 def run_recommendations() -> None:
-    """Print recommendations tied to findings with A/B-testable targets."""
+    """Print two recommendations with A/B-testable targets."""
     print("=" * 60)
     print("SECTION 6: RECOMMENDATIONS")
     print("=" * 60)
 
-    # Seller gap data from SQL for rec 2
-    df_gap = run_query("06_seller_gap.sql", "seller_gap")
+    # Pull live numbers from SQL rather than hardcoding
+    df_rates = run_query("03_retention.sql", "ret_return_rates")
+    rate_30 = float(df_rates["return_rate_30d_pct"].iloc[0])
+    ret_30 = int(df_rates["returned_30d"].iloc[0])
+    obs_30 = int(df_rates["obs_30d"].iloc[0])
+    rate_90 = float(df_rates["return_rate_90d_pct"].iloc[0])
+
+    df_del = run_query("05_anomalies.sql", "anom_delivery_outliers")
+    n_outliers = len(df_del)
+    del_pct = round(n_outliers / 96478 * 100, 1)
+
+    df_corr = run_query("05_anomalies.sql", "anom_review_stats")
+    mean_ontime = float(df_corr["mean_score_ontime"].iloc[0])
+    mean_late = float(df_corr["mean_score_late"].iloc[0])
 
     recommendations = [
         {
             "finding": (
-                "2.1% of customers (distinct-day definition) place a second order. "
-                "Among those who do, 29% return within 30 days (excluding "
-                "same-day split orders; 51% if split orders are included)."
+                f"The 30-day return rate is {rate_30:.2f}% "
+                f"({ret_30:,} of {obs_30:,} customers with >=30 days follow-up). "
+                f"The 90-day return rate is {rate_90:.2f}%. "
+                "These are lower bounds; customers acquired later in 2018 "
+                "have had less time to return."
             ),
             "action": (
-                "A/B test a 2-email sequence: day-7 review request + reorder nudge, "
-                "day-21 category discount (based on purchase history, not browse data). "
-                "Measure against a holdout group."
+                "A/B test a 2-email sequence: day-7 review request and "
+                "reorder nudge, day-21 category discount based on purchase "
+                "history. No browsing data exists so personalisation is "
+                "limited to past purchases."
             ),
-            "success_metric": (
-                "Hypothesis: second-order rate rises from 2.1% toward 4% "
-                "in the treated cohort within 90 days. Confirm with an A/B test "
-                "before scaling."
+            "metric": (
+                f"Hypothesis: 30-day return rate rises from {rate_30:.2f}% "
+                "toward 1.5% in the treated cohort. "
+                "Confirm with an A/B test before scaling. "
+                "Track 90-day rate as the secondary metric."
             ),
         },
         {
             "finding": (
-                "SP/RJ/MG account for 62.5% of revenue. "
-                "Under-supplied states (demand share > seller share) "
-                "include RJ, MG, BA, PE, RS — verified via seller_gap query."
-            ),
-            "action": (
-                "Target seller acquisition in BA, PE, RS — states with "
-                "positive demand-minus-seller gap and no current seller over-supply. "
-                "Avoid PR and SC which are already over-supplied."
-            ),
-            "success_metric": (
-                "Hypothesis: revenue share from non-top-3 states grows from "
-                "37.5% toward 40% within 6 months. Track seller count and "
-                "GMV per state monthly. Confirm before commission changes."
-            ),
-        },
-        {
-            "finding": (
-                "1,614 delivered orders exceeded mean+3 stddev delivery time. "
+                f"{n_outliers:,} delivered orders ({del_pct}%) had delivery times "
+                "above mean+3 stddev (41 days). "
+                f"Mean review score: on-time {mean_ontime:.2f} vs late {mean_late:.2f} "
+                "(observational association, Pearson r=-0.33). "
                 "Customer-state outlier rates are highest in AL (9.6%), "
-                "PA (9.2%), CE (6.6%). "
-                "Late delivery is associated with lower review scores "
-                "(4.3 on-time vs 2.3 at 31-45 days)."
+                "PA (9.2%), CE (6.6%)."
             ),
             "action": (
                 "Flag sellers whose median delivery time exceeds 2x the "
                 "platform median (158 sellers, 624 orders). "
-                "Notify customers proactively at day 15 if unshipped. "
-                "Track review score as the primary customer-impact signal."
+                "Notify customers at day 15 if order has not shipped. "
+                "Track mean review score for flagged sellers as the "
+                "primary customer-impact signal."
             ),
-            "success_metric": (
-                "Hypothesis: delivery outlier rate drops from 1.7% toward 1.0% "
-                "within 2 quarters. Monitor mean review score for flagged sellers. "
+            "metric": (
+                f"Hypothesis: delivery outlier rate drops from {del_pct}% "
+                "toward 1.0% within 2 quarters. "
+                "Monitor flagged-seller review scores. "
                 "Validate with a pilot before platform-wide demotion policy."
             ),
         },
     ]
 
-    # Print seller gap table for rec 2 context
-    print("\n[seller_gap] Under-supplied states (demand share > seller share):")
-    under = df_gap[df_gap["seller_minus_demand_pct"] < 0].sort_values(
-        "seller_minus_demand_pct"
-    )
-    print(
-        under[
-            [
-                "cust_state",
-                "demand_share_pct",
-                "seller_share_pct",
-                "seller_minus_demand_pct",
-                "late_delivery_rate_pct",
-            ]
-        ]
-        .head(10)
-        .to_string(index=False)
-    )
-
     for i, rec in enumerate(recommendations, 1):
         print(f"\nRecommendation {i}")
         print(f"  Finding : {rec['finding']}")
         print(f"  Action  : {rec['action']}")
-        print(f"  Metric  : {rec['success_metric']}")
+        print(f"  Metric  : {rec['metric']}")
 
     print(
         "\nAll sections complete. "

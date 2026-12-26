@@ -42,19 +42,20 @@ CSV_TABLE_MAP: dict[str, str] = {
 }
 
 # ---------------------------------------------------------------------------
-# Expected minimum row counts (from Kaggle dataset description).
-# Any table that loads fewer rows than this triggers a warning.
+# Exact row counts from the Kaggle dataset (version 7, Oct 2018 snapshot).
+# load_data.py raises an error if any table does not match exactly.
+# This catches truncated downloads, wrong dataset versions, or extra rows.
 # ---------------------------------------------------------------------------
-MIN_ROW_COUNTS: dict[str, int] = {
-    "customers": 99_000,
-    "geolocation": 1_000_000,
-    "order_items": 112_000,
-    "order_payments": 103_000,
-    "order_reviews": 99_000,
-    "orders": 99_000,
-    "products": 32_000,
-    "sellers": 3_000,
-    "category_translation": 70,
+EXACT_ROW_COUNTS: dict[str, int] = {
+    "customers": 99_441,
+    "geolocation": 1_000_163,
+    "order_items": 112_650,
+    "order_payments": 103_886,
+    "order_reviews": 99_224,
+    "orders": 99_441,
+    "products": 32_951,
+    "sellers": 3_095,
+    "category_translation": 71,
 }
 
 
@@ -83,20 +84,37 @@ def load_csv(stem: str, table: str, conn: sqlite3.Connection) -> int:
 def build_database() -> None:
     """Load all CSVs into olist.db and print a summary table."""
     print(f"Building database at: {DB_PATH}\n")
-    print(f"{'Table':<25} {'Rows':>10}  {'Min expected':>13}  {'Status'}")
+    print(f"{'Table':<25} {'Rows':>10}  {'Expected':>10}  {'Status'}")
     print("-" * 60)
+
+    errors: list[str] = []
 
     with sqlite3.connect(DB_PATH) as conn:
         for stem, table in CSV_TABLE_MAP.items():
             row_count = load_csv(stem, table, conn)
-            expected = MIN_ROW_COUNTS.get(table, 0)
-            status = "OK" if row_count >= expected else "⚠ LOW"
-            print(f"{table:<25} {row_count:>10,}  {expected:>13,}  {status}")
+            expected = EXACT_ROW_COUNTS.get(table, 0)
+            if row_count == expected:
+                status = "OK"
+            else:
+                status = f"ERROR (got {row_count:,}, expected {expected:,})"
+                errors.append(f"  {table}: {status}")
+            print(f"{table:<25} {row_count:>10,}  {expected:>10,}  {status}")
 
     print("-" * 60)
+
+    if errors:
+        print("\nRow count mismatches detected:")
+        for e in errors:
+            print(e)
+        print(
+            "\nCheck that you have the correct Kaggle dataset version "
+            "(olistbr/brazilian-ecommerce). "
+            "Download again if counts differ."
+        )
+        raise SystemExit(1)
+
     print("Database build complete.\n")
 
-    # Verify tables are readable via a quick SELECT
     with sqlite3.connect(DB_PATH) as conn:
         tables = pd.read_sql(
             "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",

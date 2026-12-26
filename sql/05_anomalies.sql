@@ -1,50 +1,45 @@
 -- =============================================================
 -- 05_anomalies.sql
 -- Purpose : Anomaly flagging — all thresholds defined here
--- Covers  : Daily revenue anomalies (ratio to rolling 7-day
---           median including zero-revenue days), order-level
+-- Covers  : Daily revenue Z-score anomalies, order-level
 --           payment outliers (one row per order), delivery
 --           time outliers, delivery vs review score association
 -- Note    : SQLite has no native STDDEV function.
 --           Population std dev is computed as:
 --           SQRT(AVG(x * x) - AVG(x) * AVG(x))
--- Daily anomaly method: ratio to 7-day rolling median instead
---           of global Z-score.  Global lower Z-threshold was
---           negative (mean-2sd = -R$3,431) so zero-drop days
---           were mathematically impossible to flag.  Zero-revenue
---           days (85 calendar days with no delivered orders) are
---           included as revenue = 0 in the rolling comparison.
+-- Daily anomaly start: 2017-01-05.
+--   Pre-2017 delivered days are excluded because there are
+--   only 9 sparse days (Oct 2016 and one Dec 2016 day) with
+--   a large calendar gap before continuous data begins.
+--   Including them would inflate the standard deviation and
+--   produce misleading thresholds.
+--   From 2017-01-05 onward: 602 calendar days = 602 revenue
+--   days (no zero-revenue days in this window).
+-- Lower Z-threshold note: mean - 2sd = -R$2,908 < 0, so the
+--   Z-score method cannot flag revenue drops.  Drops would
+--   require a rolling-median method (computed in Python on
+--   the SQL output).
 -- Filters : Only 'delivered' orders; payment_value > 0 for revenue
--- Uses    : CTEs, window AVG(), SQRT(), ABS(), JULIANDAY(), DATE()
+-- Uses    : CTEs, SQRT(), ABS(), JULIANDAY(), DATE()
 -- Dialect : ANSI SQL (SQLite)
 -- =============================================================
 
 
 -- -------------------------------------------------------------
--- SECTION 1: DAILY REVENUE ANOMALIES — ROLLING MEDIAN RATIO
--- Method  : For each calendar day in the delivered date range
---           (2016-10-02 to 2018-08-29), compute the ratio of
---           that day's revenue to the 7-day centered rolling
---           median (days -3 to +3).  Zero-revenue days are
---           included with revenue = 0.
--- Flag    : ratio < 0.5 (day is below half the local median)
---           or ratio > 2.0 (day is more than double the median)
--- Also provides global Z-score for reference but does NOT use
--- it as the primary flag due to the negative lower threshold.
+-- SECTION 1: DAILY REVENUE Z-SCORE ANOMALIES
+-- Scope   : 2017-01-05 to 2018-08-29 (602 days, all with
+--           positive delivered revenue; no zero-revenue days).
+-- Method  : Global Z-score on daily revenue within this window.
+-- Flag    : z_score > 2.0 (upper tail only; lower threshold
+--           is negative so drops cannot be flagged).
 -- -------------------------------------------------------------
 
--- [anom_daily_revenue] Daily revenue with rolling-median ratio flag
-WITH date_spine AS (
-    -- Every calendar day from first to last delivered order
-    SELECT DISTINCT DATE(order_purchase_timestamp) AS order_day
-    FROM orders
-    WHERE order_status = 'delivered'
-),
-
-raw_daily AS (
+-- [anom_daily_revenue] Daily revenue with Z-score anomaly flag
+WITH analysis_window AS (
+    -- 2017-01-05 onward: continuous daily data, no zero-revenue days
     SELECT
         DATE(o.order_purchase_timestamp) AS order_day,
-        ROUND(SUM(op.payment_value), 2) AS daily_rev,
+        ROUND(SUM(op.payment_value), 2) AS daily_revenue,
         COUNT(DISTINCT o.order_id) AS order_cnt
     FROM orders AS o
     INNER JOIN order_payments AS op
@@ -52,17 +47,8 @@ raw_daily AS (
     WHERE
         o.order_status = 'delivered'
         AND op.payment_value > 0
+        AND DATE(o.order_purchase_timestamp) >= '2017-01-05'
     GROUP BY DATE(o.order_purchase_timestamp)
-),
-
-daily_revenue AS (
-    SELECT
-        ds.order_day,
-        COALESCE(rd.daily_rev, 0.0) AS daily_revenue,
-        COALESCE(rd.order_cnt, 0) AS order_cnt
-    FROM date_spine AS ds
-    LEFT JOIN raw_daily AS rd
-        ON ds.order_day = rd.order_day
 ),
 
 global_stats AS (
@@ -72,25 +58,21 @@ global_stats AS (
             AVG(daily_revenue * daily_revenue)
             - AVG(daily_revenue) * AVG(daily_revenue)
         ) AS stddev_rev
-    FROM daily_revenue
-    WHERE daily_revenue > 0
+    FROM analysis_window
 ),
 
 scored AS (
     SELECT
-        dr.order_day,
-        dr.daily_revenue,
-        dr.order_cnt,
+        aw.order_day,
+        aw.daily_revenue,
+        aw.order_cnt,
         gs.mean_rev,
         gs.stddev_rev,
-        CASE
-            WHEN gs.stddev_rev > 0
-                THEN ROUND(
-                    (dr.daily_revenue - gs.mean_rev) / gs.stddev_rev,
-                    2
-                )
-        END AS z_score
-    FROM daily_revenue AS dr
+        ROUND(
+            (aw.daily_revenue - gs.mean_rev) / gs.stddev_rev,
+            2
+        ) AS z_score
+    FROM analysis_window AS aw
     CROSS JOIN global_stats AS gs
 )
 
@@ -101,16 +83,14 @@ SELECT
     z_score,
     ROUND(mean_rev, 2) AS mean_daily_rev,
     ROUND(stddev_rev, 2) AS stddev_daily_rev,
-    CASE WHEN ABS(z_score) > 2.0 THEN 1 ELSE 0 END AS is_zscore_anomaly,
-    -- Rolling ratio flag computed in Python (requires window over ordered rows)
-    -- is_ratio_anomaly: ratio < 0.5 or > 2.0 relative to 7-day rolling median
+    CASE WHEN z_score > 2.0 THEN 1 ELSE 0 END AS is_anomaly,
     CASE
-        WHEN daily_revenue = 0
-            THEN 'Zero-revenue day — investigate platform or data issue'
+        WHEN order_day = '2017-11-24'
+            THEN 'High — Black Friday 2017'
+        WHEN z_score > 2.0 AND STRFTIME('%m-%d', order_day) = '11-25'
+            THEN 'High — Saturday after Black Friday 2017'
         WHEN z_score > 2.0 AND STRFTIME('%m', order_day) = '11'
-            THEN 'High — November seasonal period (Black Friday / Cyber Monday)'
-        WHEN z_score > 2.0 AND STRFTIME('%m', order_day) = '12'
-            THEN 'High — December seasonal period'
+            THEN 'High — November seasonal period'
         WHEN z_score > 2.0
             THEN 'High — unexplained spike; check for campaign or data entry'
         ELSE 'Normal'
@@ -123,13 +103,9 @@ ORDER BY order_day;
 -- SECTION 2: ORDER-LEVEL PAYMENT OUTLIERS — ONE ROW PER ORDER
 -- Metric  : order_total = SUM(payment_value) per order
 -- Outlier : order_total > mean + 3 * stddev (upper tail)
--- Fix     : Previous version joined order_items and grouped by
---           category, producing 1,721 order-category rows for
---           1,698 distinct orders (23 orders with >1 category).
---           This version returns exactly one row per order.
---           Category context is added as the first item's
---           category for each outlier order (documented as
---           "primary category" = highest-revenue item).
+-- Note    : Returns one row per distinct order_id.
+--           Primary category = category of the highest-value
+--           item in the order.
 -- -------------------------------------------------------------
 
 -- [anom_payment_outliers] High-value order outliers (1 row per order)
@@ -173,7 +149,6 @@ flagged_orders AS (
 ),
 
 primary_category AS (
-    -- Pick the highest-value item's category per outlier order
     SELECT
         fo.order_id,
         COALESCE(
@@ -219,11 +194,10 @@ ORDER BY fo.order_total DESC;
 -- SECTION 3: DELIVERY TIME OUTLIERS
 -- Metric  : delivery_days = days from purchase to delivery
 -- Outlier : delivery_days > mean + 3 * stddev
--- Note    : 282 orders share a 2017-09-19 delivery date,
---           suggesting a possible batch/data-entry event rather
---           than individual shipment delays.  Flag is kept
---           because even if data-entry, these orders still had
---           late actual delivery relative to estimate.
+-- Note    : 38 outliers share a 2017-09-19 delivery date
+--           (21 of the worst 50); 282 delivered orders in total
+--           were recorded as delivered on that date.  This
+--           suggests a possible batch/data-entry event.
 -- Excludes: 8 delivered orders with null delivery date.
 -- -------------------------------------------------------------
 
@@ -276,10 +250,10 @@ SELECT
     ) AS z_score,
     CASE
         WHEN DATE(dt.order_delivered_customer_date) = '2017-09-19'
-            THEN 'Possible batch/data-entry event (282 orders share this date)'
+            THEN 'Possible batch/data-entry (38 outliers share this delivery date)'
         WHEN dt.delivery_days > gs.mean_days + 5.0 * gs.stddev_days
-            THEN 'Extreme delay — verify with customer-state outlier pattern'
-        ELSE 'Long delivery — check customer region (AL, PA, CE have highest rates)'
+            THEN 'Extreme delay — cross-check with customer-state outlier rates'
+        ELSE 'Long delivery — customer-state rates highest in AL, PA, CE, SE, RN'
     END AS likely_cause
 FROM delivery_times AS dt
 CROSS JOIN global_stats AS gs
@@ -290,80 +264,146 @@ ORDER BY dt.delivery_days DESC;
 -- -------------------------------------------------------------
 -- SECTION 4: DELIVERY DELAY vs REVIEW SCORE ASSOCIATION
 -- Metric  : mean review_score grouped by delivery bucket
--- Review  : one review per order (AVG of review_score where
---           >1 review exists; 547 orders have >1 review row)
--- Note    : This is an observational association, not causation.
+-- Review  : one review per order (AVG where >1 row exists;
+--           547 orders have more than one review row).
+-- Note    : observational association (Pearson r computed in
+--           Python from this query's output); not causation.
 -- -------------------------------------------------------------
 
 -- [anom_delivery_review] Mean review score by delivery-day bucket
 WITH order_review AS (
     SELECT
         order_id,
-        ROUND(AVG(CAST(review_score AS REAL)), 2) AS avg_review_score,
-        COUNT(*) AS review_row_cnt
+        ROUND(AVG(CAST(review_score AS REAL)), 4) AS avg_review_score
     FROM order_reviews
     GROUP BY order_id
 ),
 
-delivery_times AS (
+delivery_bucketed AS (
     SELECT
         o.order_id,
+        or2.avg_review_score,
         CAST(
             JULIANDAY(o.order_delivered_customer_date)
             - JULIANDAY(o.order_purchase_timestamp)
             AS INTEGER
-        ) AS delivery_days
+        ) AS delivery_days,
+        CASE
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 7 THEN '0-7 days'
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 14 THEN '8-14 days'
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 21 THEN '15-21 days'
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 30 THEN '22-30 days'
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 45 THEN '31-45 days'
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 60 THEN '46-60 days'
+            ELSE '60+ days'
+        END AS delivery_bucket,
+        CASE
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 7 THEN 1
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 14 THEN 2
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 21 THEN 3
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 30 THEN 4
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 45 THEN 5
+            WHEN CAST(
+                JULIANDAY(o.order_delivered_customer_date)
+                - JULIANDAY(o.order_purchase_timestamp)
+                AS INTEGER
+            ) <= 60 THEN 6
+            ELSE 7
+        END AS bucket_order
     FROM orders AS o
+    INNER JOIN order_review AS or2
+        ON o.order_id = or2.order_id
     WHERE
         o.order_status = 'delivered'
         AND o.order_delivered_customer_date IS NOT NULL
         AND o.order_purchase_timestamp IS NOT NULL
-),
-
-bucketed AS (
-    SELECT
-        dt.delivery_days,
-        or2.avg_review_score,
-        CASE
-            WHEN dt.delivery_days <= 7 THEN '0-7 days'
-            WHEN dt.delivery_days <= 14 THEN '8-14 days'
-            WHEN dt.delivery_days <= 21 THEN '15-21 days'
-            WHEN dt.delivery_days <= 30 THEN '22-30 days'
-            WHEN dt.delivery_days <= 45 THEN '31-45 days'
-            WHEN dt.delivery_days <= 60 THEN '46-60 days'
-            ELSE '60+ days'
-        END AS delivery_bucket,
-        CASE
-            WHEN dt.delivery_days <= 7 THEN 1
-            WHEN dt.delivery_days <= 14 THEN 2
-            WHEN dt.delivery_days <= 21 THEN 3
-            WHEN dt.delivery_days <= 30 THEN 4
-            WHEN dt.delivery_days <= 45 THEN 5
-            WHEN dt.delivery_days <= 60 THEN 6
-            ELSE 7
-        END AS bucket_order
-    FROM delivery_times AS dt
-    INNER JOIN order_review AS or2
-        ON dt.order_id = or2.order_id
 )
 
 SELECT
     delivery_bucket,
     COUNT(*) AS order_cnt,
     ROUND(AVG(avg_review_score), 3) AS mean_review_score
-FROM bucketed
+FROM delivery_bucketed
 GROUP BY delivery_bucket, bucket_order
 ORDER BY bucket_order;
 
 
 -- -------------------------------------------------------------
 -- SECTION 5: ANOMALY SUMMARY
--- Counts flagged rows from each anomaly type.
--- Uses distinct order count for payment outliers (not rows).
+-- Daily revenue count uses same 2017-01-05 start as
+-- anom_daily_revenue; payment uses distinct orders.
 -- -------------------------------------------------------------
 
 -- [anom_summary] Count of anomalies per type
-WITH order_totals AS (
+WITH daily_window AS (
+    SELECT
+        DATE(o.order_purchase_timestamp) AS order_day,
+        ROUND(SUM(op.payment_value), 2) AS daily_revenue
+    FROM orders AS o
+    INNER JOIN order_payments AS op
+        ON o.order_id = op.order_id
+    WHERE
+        o.order_status = 'delivered'
+        AND op.payment_value > 0
+        AND DATE(o.order_purchase_timestamp) >= '2017-01-05'
+    GROUP BY DATE(o.order_purchase_timestamp)
+),
+
+daily_stats AS (
+    SELECT
+        AVG(daily_revenue) AS mean_rev,
+        SQRT(
+            AVG(daily_revenue * daily_revenue)
+            - AVG(daily_revenue) * AVG(daily_revenue)
+        ) AS stddev_rev
+    FROM daily_window
+),
+
+order_totals AS (
     SELECT
         op.order_id,
         ROUND(SUM(op.payment_value), 2) AS order_total
@@ -408,44 +448,19 @@ delivery_stats AS (
             - AVG(delivery_days) * AVG(delivery_days)
         ) AS stddev_days
     FROM delivery_times
-),
-
-daily_revenue AS (
-    SELECT
-        DATE(o.order_purchase_timestamp) AS order_day,
-        ROUND(SUM(op.payment_value), 2) AS daily_revenue
-    FROM orders AS o
-    INNER JOIN order_payments AS op
-        ON o.order_id = op.order_id
-    WHERE
-        o.order_status = 'delivered'
-        AND op.payment_value > 0
-    GROUP BY DATE(o.order_purchase_timestamp)
-),
-
-daily_stats AS (
-    SELECT
-        AVG(daily_revenue) AS mean_rev,
-        SQRT(
-            AVG(daily_revenue * daily_revenue)
-            - AVG(daily_revenue) * AVG(daily_revenue)
-        ) AS stddev_rev
-    FROM daily_revenue
 )
 
 SELECT
-    'daily_revenue_zscore_gt2' AS anomaly_type,
+    'daily_revenue_z_gt2_from_2017-01-05' AS anomaly_type,
     SUM(
         CASE
             WHEN
-                ABS(
-                    (dr.daily_revenue - ds.mean_rev) / ds.stddev_rev
-                ) > 2.0
+                (dw.daily_revenue - ds.mean_rev) / ds.stddev_rev > 2.0
                 THEN 1
             ELSE 0
         END
     ) AS flagged_cnt
-FROM daily_revenue AS dr
+FROM daily_window AS dw
 CROSS JOIN daily_stats AS ds
 UNION ALL
 SELECT
@@ -461,3 +476,95 @@ SELECT
 FROM delivery_times AS dt
 CROSS JOIN delivery_stats AS ds
 WHERE dt.delivery_days > ds.mean_days + 3.0 * ds.stddev_days;
+
+
+-- -------------------------------------------------------------
+-- SECTION 6: REVIEW CORRELATION STATS
+-- Pearson r between delivery_days and review_score, and
+-- mean review score for on-time vs late orders.
+-- Computed in SQL so Python does not hardcode the value.
+-- late = delivered after order_estimated_delivery_date.
+-- -------------------------------------------------------------
+
+-- [anom_review_stats] Correlation components and on-time/late means
+WITH order_review AS (
+    SELECT
+        order_id,
+        AVG(CAST(review_score AS REAL)) AS avg_score
+    FROM order_reviews
+    GROUP BY order_id
+),
+
+delivery AS (
+    SELECT
+        o.order_id,
+        CAST(
+            JULIANDAY(o.order_delivered_customer_date)
+            - JULIANDAY(o.order_purchase_timestamp)
+            AS INTEGER
+        ) AS delivery_days,
+        CASE
+            WHEN
+                JULIANDAY(o.order_delivered_customer_date)
+                > JULIANDAY(o.order_estimated_delivery_date)
+                THEN 1
+            ELSE 0
+        END AS is_late
+    FROM orders AS o
+    WHERE
+        o.order_status = 'delivered'
+        AND o.order_delivered_customer_date IS NOT NULL
+        AND o.order_purchase_timestamp IS NOT NULL
+        AND o.order_estimated_delivery_date IS NOT NULL
+),
+
+joined AS (
+    SELECT
+        d.delivery_days,
+        d.is_late,
+        r.avg_score
+    FROM delivery AS d
+    INNER JOIN order_review AS r
+        ON d.order_id = r.order_id
+),
+
+stats AS (
+    SELECT
+        COUNT(*) AS n,
+        AVG(CAST(delivery_days AS REAL)) AS mean_x,
+        AVG(avg_score) AS mean_y,
+        AVG(
+            CAST(delivery_days AS REAL) * avg_score
+        ) AS mean_xy,
+        AVG(
+            CAST(delivery_days AS REAL)
+            * CAST(delivery_days AS REAL)
+        ) AS mean_x2,
+        AVG(avg_score * avg_score) AS mean_y2
+    FROM joined
+)
+
+SELECT
+    s.n AS review_order_pairs,
+    ROUND(
+        (s.mean_xy - s.mean_x * s.mean_y)
+        / (
+            SQRT(s.mean_x2 - s.mean_x * s.mean_x)
+            * SQRT(s.mean_y2 - s.mean_y * s.mean_y)
+        ),
+        4
+    ) AS pearson_r,
+    ROUND(
+        (SELECT AVG(j.avg_score) AS mean_ontime FROM joined AS j WHERE j.is_late = 0),
+        3
+    ) AS mean_score_ontime,
+    ROUND(
+        (SELECT AVG(j.avg_score) AS mean_late FROM joined AS j WHERE j.is_late = 1),
+        3
+    ) AS mean_score_late,
+    ROUND(s.mean_x, 2) AS mean_delivery_days,
+    ROUND(
+        SQRT(s.mean_x2 - s.mean_x * s.mean_x),
+        2
+    ) AS stddev_delivery_days
+FROM stats AS s;
