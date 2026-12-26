@@ -818,12 +818,90 @@ def run_anomalies() -> None:
 
 
 # ===========================================================================
-# SECTION 6 — RECOMMENDATIONS  (Phase 5 — placeholder)
+# SECTION 6 — RECOMMENDATIONS
+# Three actions, each tied to a finding and a measurable success metric.
+# Numbers come from earlier sections — nothing recalculated here.
 # ===========================================================================
 
 
 def run_recommendations() -> None:
-    """Recommendations summary table — populated in Phase 5."""
+    """Print the recommendations table tied to findings and success metrics."""
+    print("=" * 60)
+    print("SECTION 6: RECOMMENDATIONS")
+    print("=" * 60)
+
+    recommendations = [
+        {
+            "finding": (
+                "97% of customers never return after their first order. "
+                "51% of the 3% who do return within 30 days."
+            ),
+            "action": (
+                "Launch a 3-email re-engagement sequence starting at day 7 "
+                "post-delivery: (1) review request + cross-sell, "
+                "(2) day-14 personalised reorder nudge, "
+                "(3) day-25 discount on previously browsed category."
+            ),
+            "success_metric": (
+                "Second-order rate rises from 3.0% to >= 5.0% "
+                "within 90 days of rollout, measured on the treated cohort."
+            ),
+        },
+        {
+            "finding": (
+                "Revenue is highly concentrated: SP alone is 37.4% of total; "
+                "top 3 states are 62.5%. Remaining 24 states are largely untapped."
+            ),
+            "action": (
+                "Run a targeted seller acquisition campaign in RS, PR, SC — "
+                "states with strong existing demand (5-4% share) but below-average "
+                "seller density. Offer reduced commission for the first 6 months."
+            ),
+            "success_metric": (
+                "Revenue share from non-top-3 states grows from 37.5% to >= 42% "
+                "within 6 months, without declining absolute revenue in SP/RJ/MG."
+            ),
+        },
+        {
+            "finding": (
+                "1,614 delivered orders exceeded mean+3 stddev delivery time; "
+                "worst case was 209 days. These are concentrated in specific "
+                "order-seller combinations, not random noise."
+            ),
+            "action": (
+                "Flag sellers whose median delivery time exceeds 2x the "
+                "platform median. Require them to either join a fulfilment "
+                "partner or face listing demotion. Notify affected customers "
+                "proactively at day 15 if order has not shipped."
+            ),
+            "success_metric": (
+                "Orders exceeding mean+3 stddev delivery time drop from 1.7% "
+                "to <= 0.8% of delivered orders within 2 quarters. "
+                "Track customer review score for affected sellers."
+            ),
+        },
+    ]
+
+    col_w = [38, 52, 52]
+    header = (
+        f"{'Finding':<{col_w[0]}}  "
+        f"{'Action':<{col_w[1]}}  "
+        f"{'Success Metric':<{col_w[2]}}"
+    )
+    print(f"\n{header}")
+    print("-" * (sum(col_w) + 4))
+
+    for i, rec in enumerate(recommendations, 1):
+        print(f"\nRecommendation {i}")
+        print(f"  Finding : {rec['finding']}")
+        print(f"  Action  : {rec['action']}")
+        print(f"  Metric  : {rec['success_metric']}")
+
+    print(
+        "\nAll sections complete. "
+        "Charts saved to outputs/. "
+        "See README.md for the full executive summary.\n"
+    )
 
 
 # ===========================================================================
