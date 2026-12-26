@@ -1,11 +1,14 @@
 -- =============================================================
 -- 02_revenue.sql
--- Purpose : Revenue metrics — every aggregation defined here
--- Covers  : Monthly trend, MoM growth rate, revenue by
---           product category, revenue by customer state,
---           average order value over time
+-- Purpose : Revenue metrics — all aggregations defined here
+-- Covers  : Monthly trend, MoM growth, by category, by state,
+--           average order value, overall growth ratio
+-- Fix     : Category revenue previously had an order_items x
+--           order_payments fan-out (+28.2%).  Fixed by aggregating
+--           payment per order first, then allocating each order's
+--           payment across its items proportionally by
+--           (price + freight_value).
 -- Filters : Only 'delivered' orders; payment_value > 0
---           (audit 01 found 9 zero-value payments excluded here)
 -- Uses    : CTEs, LAG() window function, multi-table JOINs
 -- Dialect : ANSI SQL (SQLite)
 -- =============================================================
@@ -62,37 +65,96 @@ ORDER BY order_month;
 
 
 -- -------------------------------------------------------------
--- SECTION 2: REVENUE BY PRODUCT CATEGORY
--- Metric  : total revenue attributed to each English category
---           name, ranked descending
--- Join    : order_items → products → category_translation
+-- SECTION 2: OVERALL REVENUE GROWTH RATIO (Jan 2017 -> Nov 2017)
+-- Metric  : nov17_revenue / jan17_revenue
+-- Printed in eda.py so the README number is reproducible.
+-- -------------------------------------------------------------
+
+-- [rev_growth_ratio] Jan-2017 to Nov-2017 revenue ratio
+WITH monthly AS (
+    SELECT
+        STRFTIME('%Y-%m', o.order_purchase_timestamp) AS order_month,
+        ROUND(SUM(op.payment_value), 2) AS monthly_revenue
+    FROM order_payments AS op
+    INNER JOIN orders AS o
+        ON op.order_id = o.order_id
+    WHERE
+        o.order_status = 'delivered'
+        AND op.payment_value > 0
+    GROUP BY order_month
+)
+
+SELECT
+    MAX(CASE WHEN order_month = '2017-01' THEN monthly_revenue END) AS jan_2017_revenue,
+    MAX(CASE WHEN order_month = '2017-11' THEN monthly_revenue END) AS nov_2017_revenue,
+    ROUND(
+        MAX(CASE WHEN order_month = '2017-11' THEN monthly_revenue END)
+        / MAX(CASE WHEN order_month = '2017-01' THEN monthly_revenue END),
+        2
+    ) AS growth_ratio
+FROM monthly;
+
+
+-- -------------------------------------------------------------
+-- SECTION 3: REVENUE BY PRODUCT CATEGORY — FAN-OUT SAFE
+-- Method  : Aggregate payment per order first (order_total).
+--           Then allocate each order's payment to categories
+--           proportionally by item (price + freight_value).
+--           This avoids the items x payments row multiplication
+--           that inflated totals by 28.2% in the previous version.
+-- Metric  : allocated_revenue = order_total * item_share
+--           where item_share = item_(price+freight) / order_item_total
 -- -------------------------------------------------------------
 
 -- [rev_by_category] Revenue by product category (English names)
-WITH delivered_orders AS (
-    SELECT order_id
-    FROM orders
-    WHERE order_status = 'delivered'
+WITH order_totals AS (
+    SELECT
+        op.order_id,
+        ROUND(SUM(op.payment_value), 2) AS order_total
+    FROM order_payments AS op
+    INNER JOIN orders AS o
+        ON op.order_id = o.order_id
+    WHERE
+        o.order_status = 'delivered'
+        AND op.payment_value > 0
+    GROUP BY op.order_id
+),
+
+item_totals AS (
+    SELECT
+        oi.order_id,
+        oi.product_id,
+        oi.price + oi.freight_value AS item_value,
+        SUM(oi.price + oi.freight_value) OVER (
+            PARTITION BY oi.order_id
+        ) AS order_item_total
+    FROM order_items AS oi
+    INNER JOIN order_totals AS ot
+        ON oi.order_id = ot.order_id
+),
+
+item_allocated AS (
+    SELECT
+        it.order_id,
+        COALESCE(
+            ct.product_category_name_english, 'uncategorised'
+        ) AS category_en,
+        ot.order_total * (it.item_value / it.order_item_total) AS alloc_rev
+    FROM item_totals AS it
+    INNER JOIN order_totals AS ot
+        ON it.order_id = ot.order_id
+    LEFT JOIN products AS p
+        ON it.product_id = p.product_id
+    LEFT JOIN category_translation AS ct
+        ON p.product_category_name = ct.product_category_name
 ),
 
 category_revenue AS (
     SELECT
-        COALESCE(
-            ct.product_category_name_english, 'uncategorised'
-        ) AS category_en,
-        ROUND(SUM(op.payment_value), 2) AS total_revenue,
-        COUNT(DISTINCT oi.order_id) AS order_cnt,
-        ROUND(AVG(op.payment_value), 2) AS avg_order_value
-    FROM order_items AS oi
-    INNER JOIN delivered_orders AS d
-        ON oi.order_id = d.order_id
-    INNER JOIN order_payments AS op
-        ON oi.order_id = op.order_id
-    INNER JOIN products AS p
-        ON oi.product_id = p.product_id
-    LEFT JOIN category_translation AS ct
-        ON p.product_category_name = ct.product_category_name
-    WHERE op.payment_value > 0
+        category_en,
+        ROUND(SUM(alloc_rev), 2) AS total_revenue,
+        COUNT(DISTINCT order_id) AS order_cnt
+    FROM item_allocated
     GROUP BY category_en
 )
 
@@ -100,7 +162,6 @@ SELECT
     category_en,
     total_revenue,
     order_cnt,
-    avg_order_value,
     ROUND(
         100.0 * total_revenue / SUM(total_revenue) OVER (),
         2
@@ -111,46 +172,51 @@ ORDER BY total_revenue DESC;
 
 
 -- -------------------------------------------------------------
--- SECTION 3: REVENUE BY CUSTOMER STATE
--- Metric  : total revenue per Brazilian state, with share
--- Join    : orders → customers (state from customers table)
+-- SECTION 4: REVENUE BY CUSTOMER STATE
+-- Metric  : total payment value per state for delivered orders
+-- Columns : order_cnt = distinct delivered orders (not payment rows)
+--           avg_order_value = order-level average (not payment-row average)
 -- -------------------------------------------------------------
 
 -- [rev_by_state] Revenue and order count by customer state
-WITH delivered_payments AS (
+WITH order_state AS (
     SELECT
-        op.payment_value,
-        c.customer_state
-    FROM order_payments AS op
-    INNER JOIN orders AS o
-        ON op.order_id = o.order_id
+        o.order_id,
+        c.customer_state,
+        SUM(op.payment_value) AS order_value
+    FROM orders AS o
     INNER JOIN customers AS c
         ON o.customer_id = c.customer_id
+    INNER JOIN order_payments AS op
+        ON o.order_id = op.order_id
     WHERE
         o.order_status = 'delivered'
         AND op.payment_value > 0
+    GROUP BY o.order_id, c.customer_state
 )
 
 SELECT
     customer_state,
-    ROUND(SUM(payment_value), 2) AS total_revenue,
-    COUNT(*) AS payment_cnt,
-    ROUND(AVG(payment_value), 2) AS avg_payment,
+    ROUND(SUM(order_value), 2) AS total_revenue,
+    COUNT(DISTINCT order_id) AS order_cnt,
+    ROUND(AVG(order_value), 2) AS avg_order_value,
     ROUND(
-        100.0 * SUM(payment_value) / SUM(SUM(payment_value)) OVER (),
+        100.0 * SUM(order_value) / SUM(SUM(order_value)) OVER (),
         2
     ) AS revenue_share_pct
-FROM delivered_payments
+FROM order_state
 GROUP BY customer_state
 ORDER BY total_revenue DESC;
 
 
 -- -------------------------------------------------------------
--- SECTION 4: AVERAGE ORDER VALUE OVER TIME
+-- SECTION 5: AVERAGE ORDER VALUE OVER TIME
 -- Metric  : AOV = SUM(payment_value) / COUNT(DISTINCT order_id)
---           per calendar month, for delivered orders only
--- Separate from monthly_revenue because an order can have
--- multiple payment rows (instalments); we sum per order first.
+--           per calendar month, for delivered orders only.
+--           Payment rows summed per order first to handle
+--           instalments correctly.
+-- Also    : overall_aov = total revenue / total distinct orders
+--           across all 22 delivered-revenue months.
 -- -------------------------------------------------------------
 
 -- [rev_aov] Monthly average order value
@@ -179,28 +245,23 @@ GROUP BY order_month
 ORDER BY order_month;
 
 
--- -------------------------------------------------------------
--- SECTION 5: TOP 10 REVENUE MONTHS — QUICK REFERENCE
--- Used for annotation on the trend chart.
--- -------------------------------------------------------------
-
--- [rev_top10_months] Top 10 months by revenue
-WITH delivered_payments AS (
+-- [rev_overall_aov] Overall AOV across all delivered-revenue months
+WITH order_totals AS (
     SELECT
-        op.payment_value,
-        STRFTIME('%Y-%m', o.order_purchase_timestamp) AS order_month
+        op.order_id,
+        SUM(op.payment_value) AS order_value
     FROM order_payments AS op
     INNER JOIN orders AS o
         ON op.order_id = o.order_id
     WHERE
         o.order_status = 'delivered'
         AND op.payment_value > 0
+    GROUP BY op.order_id
 )
 
 SELECT
-    order_month,
-    ROUND(SUM(payment_value), 2) AS monthly_revenue
-FROM delivered_payments
-GROUP BY order_month
-ORDER BY monthly_revenue DESC
-LIMIT 10;
+    ROUND(SUM(order_value), 2) AS total_revenue,
+    COUNT(order_id) AS total_orders,
+    ROUND(SUM(order_value) / COUNT(order_id), 2) AS overall_aov,
+    COUNT(DISTINCT order_id) AS distinct_orders
+FROM order_totals;

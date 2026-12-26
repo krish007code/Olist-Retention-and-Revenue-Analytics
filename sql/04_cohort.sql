@@ -2,20 +2,28 @@
 -- 04_cohort.sql
 -- Purpose : Cohort retention table — definition lives here
 -- Covers  : First-purchase-month cohorts, retention % at
---           month ages 0 through 12, cohort size
+--           calendar-month ages 0 through 12, cohort size
 -- Definition: cohort_month = calendar month of a customer's
 --             first ever delivered order.
---             month_age = months between cohort_month and
---             the month of a subsequent delivered order.
---             retention_pct = customers active at month_age /
---             cohort_size * 100
+--             month_age = calendar months between cohort_month
+--             and the month of a subsequent delivered order
+--             (NOT rolling 30 days).  A customer returning on
+--             day 58 of a cohort appears in month_age=1 if
+--             their return falls in the same calendar month as
+--             month 1, or month_age=2 otherwise.
+--             retention_pct = active_customers / cohort_size * 100
+--             computed in Python after the two queries below.
+-- Exclusions: Cohorts with size < 50 are flagged via cohort_size
+--             and excluded from summary averages in Python.
+--             2016-09 (size 1) and 2016-12 (size 1) are tiny
+--             and their month-1 figures are not representative.
 -- Key     : Uses customer_unique_id so the same person is
 --           tracked across multiple order_id rows.
 --           Month arithmetic uses SUBSTR on YYYY-MM strings
---           because SQLite STRFTIME requires full dates.
+--           because SQLite STRFTIME('%Y','YYYY-MM') returns NULL.
 -- Filters : Only 'delivered' orders.
---           Caps at month_age <= 12 (most cohorts expire by 6).
--- Uses    : CTEs, STRFTIME(), SUBSTR(), MIN() OVER, GROUP BY
+--           Caps at month_age <= 12.
+-- Uses    : CTEs, STRFTIME(), SUBSTR(), GROUP BY
 -- Dialect : ANSI SQL (SQLite)
 -- =============================================================
 
@@ -85,11 +93,13 @@ ORDER BY cohort_month, month_age;
 -- -------------------------------------------------------------
 -- SECTION 2: COHORT SIZE
 -- Number of unique customers whose first delivered order
--- falls in each cohort month.  Used to calculate retention %.
--- Python divides cohort_activity / cohort_size to get the %.
+-- falls in each cohort month.
+-- cohort_size is used by Python to compute retention_pct.
+-- Cohorts with size < 50 should be excluded from summary
+-- averages (2016-09 size=1, 2016-12 size=1 are not meaningful).
 -- -------------------------------------------------------------
 
--- [cohort_sizes] Unique customers per cohort month
+-- [cohort_sizes] Unique customers and size flag per cohort month
 WITH first_orders AS (
     SELECT
         c.customer_unique_id,
@@ -106,7 +116,11 @@ WITH first_orders AS (
 
 SELECT
     cohort_month,
-    COUNT(DISTINCT customer_unique_id) AS cohort_size
+    COUNT(DISTINCT customer_unique_id) AS cohort_size,
+    CASE
+        WHEN COUNT(DISTINCT customer_unique_id) < 50 THEN 1
+        ELSE 0
+    END AS tiny_cohort_flag
 FROM first_orders
 GROUP BY cohort_month
 ORDER BY cohort_month;
