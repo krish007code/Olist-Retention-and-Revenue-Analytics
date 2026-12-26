@@ -80,7 +80,7 @@ Among 2,015 distinct-day repeat buyers: 30% return within 30 days. The distribut
 
 ![Retention by state](outputs/07_retention_by_state.png)
 
-ES leads at 1.95% but its 95% CI is 1.4–2.8%, which overlaps the national 90-day rate of 1.30% (CI 1.2–1.4%). After a Bonferroni correction for 24 comparisons (alpha = 0.002), no state difference remains significant.
+ES leads at 1.95% but its 95% CI is 1.4–2.8%, which overlaps the national 90-day rate of 1.30% (CI 1.2–1.4%). Comparing each state against all other states combined (not a national total that includes the state itself) with a Bonferroni correction for 24 comparisons (alpha = 0.002), no state difference remains significant.
 
 ---
 
@@ -133,7 +133,7 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 | # | Finding | Action | Success metric (hypothesis) |
 |---|---------|--------|------------------------------|
 | 1 | 30-day return rate 0.66% (577 of 86,909); 90-day rate 1.30%. Lower bounds due to late-2018 censoring. | A/B test a 2-email sequence: day-7 review request + reorder nudge, day-21 category discount based on purchase history (no browsing data available) | 30-day return rate rises from 0.66% toward 1.5% in the treated cohort within 90 days. Confirm with an A/B test before scaling. Track 90-day rate as the secondary metric. |
-| 2 | 1,614 delivery outliers (1.7%); on-time mean review 4.3 vs late 2.6 (Pearson r=−0.33, association not causation); AL, PA, CE have the highest customer-state outlier rates | Flag 158 sellers with median delivery >2x platform median (covering 624 orders); notify customers at day 15 if unshipped; track mean review score for flagged sellers | Delivery outlier rate drops from 1.7% toward 1.0% within 2 quarters. Validate with a pilot before platform-wide demotion policy. |
+| 2 | 1,614 delivery outliers (1.7%); on-time mean review 4.3 vs late 2.6 (Pearson r=−0.33, association not causation); AL, PA, CE have the highest customer-state outlier rates | Flag sellers with median delivery >2x platform median (159 sellers covering 632 orders); notify customers at day 15 if unshipped; track mean review score for flagged sellers | Delivery outlier rate drops from 1.7% toward 1.0% within 2 quarters. Validate with a pilot before platform-wide demotion policy. |
 
 ---
 
@@ -147,7 +147,7 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 | **Overall AOV** | `SUM(payment_value) / COUNT(DISTINCT order_id)` = R$159.86 across 96,477 delivered orders | `sql/02_revenue.sql` — `rev_overall_aov` |
 | **30-day Return Rate** | Customers whose first delivered order is on or before 2018-07-30 (at least 30 days of follow-up) who placed a second delivered order on a later calendar day within 30 days. = 0.66% (577 / 86,909) | `sql/03_retention.sql` — `ret_return_rates` |
 | **90-day Return Rate** | Same logic, 90-day window, denominator cutoff 2018-05-31. = 1.30% (978 / 75,387) | `sql/03_retention.sql` — `ret_return_rates` |
-| **Distinct-day Repeat Rate** | Customers with delivered orders on more than one calendar day / total delivered customers. = 2.16% (2,015 / 93,358). Same-day split orders (829 cases) count as one event. | `sql/03_retention.sql` — `ret_return_rates` |
+| **Distinct-day Repeat Rate** | Customers with delivered orders on more than one calendar day / total delivered customers. = 2.16% (2,015 / 93,358). | `sql/03_retention.sql` — `ret_return_rates` |
 | **Cohort Retention %** | `active_customers / cohort_size × 100` per cohort per calendar-month age. Computed in SQL. Tiny cohorts (size < 50) excluded from averages. Month age is calendar-month difference, not rolling 30 days. | `sql/04_cohort.sql` — `cohort_retention` |
 | **Daily Revenue Z-score** | `(daily_revenue − mean) / stddev` on delivered revenue days from 2017-01-05 onward (602 days, no gaps). Lower threshold is negative so drops cannot be Z-score flagged. | `sql/05_anomalies.sql` — `anom_daily_revenue` |
 | **Rolling Median Ratio** | `daily_revenue / 7-day centred rolling median`. Computed in Python on the SQL daily revenue output. Flags days with ratio < 0.5. | `notebooks/eda.py` — `run_anomalies()` |
@@ -165,7 +165,7 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 | 0.66% / 1.30% return rates | Customers acquired after Jul/May 2018 are excluded from 30d/90d denominators. These are lower bounds, not equilibrium figures. | Cohort data shows later cohorts have fewer follow-up months. The true long-run rate is higher. |
 | Revenue growth 2018 | Delivered data ends Aug 2018. We cannot distinguish market dynamics from dataset truncation. | Do not interpret the 2018 plateau without external data. |
 | Geographic concentration | Customer state is known; seller state also exists. Revenue concentration may partly reflect SP-based sellers shipping nationally. | Use `06_seller_gap.sql` for a demand-vs-supply view by state. |
-| Same-day split orders | 829 customers have a second order on the same calendar day, seconds or minutes after the first. These are likely split carts, not genuine repeat purchases. | The 2.16% distinct-day rate excludes them. The all-orders figure (2,801 / 93,358 = 3.0%) includes them and is reported once for reference. |
+| Same-day split orders | 829 customers have a second order on the same calendar day as their first. The 2.16% distinct-day rate does not exclude all of them: 786 had all their orders on one day and are not repeaters; the other 43 later bought on another day and are counted among the 2,015 repeaters. | The all-orders figure (2,801 / 93,358 = 3.0%) additionally counts the 786 same-day-only customers and is reported once for reference. |
 | Cohort month indexing | Month age is calendar-month difference. A customer who orders on Feb 28 and returns on Mar 1 appears in month 1. 2016-10 has no month-1 observation. | Cohort retention % is not equivalent to "returned within 30 days." Charts label this explicitly. |
 | Delivery batch event | 38 outliers share 2017-09-19 as delivery date (21 of the worst 50); 282 delivered orders total on that date. | The 1,614 outlier count may overstate genuine late shipments. |
 | Review score association | Pearson r=−0.33 between delivery days and review score. Confounders (product category, seller quality) cannot be ruled out. | Do not treat this as a causal estimate. |

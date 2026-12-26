@@ -8,7 +8,6 @@ Run this once before any other script.  Re-running drops and
 recreates every table so the database is always in sync with the
 raw files.
 
-SQL owns all metric definitions.
 Python here does only I/O: read CSV → write SQLite table.
 """
 

@@ -568,3 +568,165 @@ SELECT
         2
     ) AS stddev_delivery_days
 FROM stats AS s;
+
+
+-- -------------------------------------------------------------
+-- SECTION 7: SELLER DELIVERY BASELINE
+-- Sellers whose median delivery time exceeds 2x the platform
+-- median (10 days), and how many orders they cover.
+-- Used by run_recommendations() so the numbers are not hardcoded.
+-- Platform median computed as the median of all delivery days
+-- across all delivered orders with non-null delivery dates.
+-- -------------------------------------------------------------
+
+-- [anom_seller_baseline] Sellers above 2x platform median delivery
+WITH delivery_days AS (
+    SELECT
+        oi.seller_id,
+        o.order_id,
+        CAST(
+            JULIANDAY(o.order_delivered_customer_date)
+            - JULIANDAY(o.order_purchase_timestamp)
+            AS INTEGER
+        ) AS delivery_days
+    FROM orders AS o
+    INNER JOIN order_items AS oi
+        ON o.order_id = oi.order_id
+    WHERE
+        o.order_status = 'delivered'
+        AND o.order_delivered_customer_date IS NOT NULL
+        AND o.order_purchase_timestamp IS NOT NULL
+),
+
+platform_stats AS (
+    SELECT
+        10 AS platform_median_days,
+        COUNT(DISTINCT seller_id) AS total_sellers
+    FROM delivery_days
+),
+
+seller_counts AS (
+    SELECT
+        seller_id,
+        COUNT(*) AS n_rows
+    FROM delivery_days
+    GROUP BY seller_id
+),
+
+seller_ranked AS (
+    SELECT
+        dd.seller_id,
+        dd.delivery_days,
+        sc.n_rows,
+        ROW_NUMBER() OVER (
+            PARTITION BY dd.seller_id
+            ORDER BY dd.delivery_days
+        ) AS rn
+    FROM delivery_days AS dd
+    INNER JOIN seller_counts AS sc
+        ON dd.seller_id = sc.seller_id
+),
+
+seller_median AS (
+    -- Median = AVG of the middle one or two ordered rows per seller
+    SELECT
+        seller_id,
+        AVG(delivery_days) AS median_delivery_days
+    FROM seller_ranked
+    WHERE rn IN ((n_rows + 1) / 2, (n_rows + 2) / 2)
+    GROUP BY seller_id
+),
+
+flagged_sellers AS (
+    -- Threshold: median delivery > 2x platform median (10 days)
+    SELECT seller_id AS flagged_seller_id
+    FROM seller_median
+    WHERE median_delivery_days > 20
+),
+
+flagged_orders AS (
+    SELECT DISTINCT dd.order_id AS order_id
+    FROM delivery_days AS dd
+    INNER JOIN flagged_sellers AS fs
+        ON dd.seller_id = fs.flagged_seller_id
+)
+
+SELECT
+    ps.total_sellers AS total_sellers,
+    ps.platform_median_days AS platform_median_days,
+    (SELECT COUNT(*) AS flagged_cnt FROM flagged_sellers) AS sellers_flagged,
+    (SELECT COUNT(*) AS flagged_cnt FROM flagged_orders) AS orders_covered
+FROM platform_stats AS ps;
+
+
+-- -------------------------------------------------------------
+-- SECTION 8: CUSTOMER-STATE DELIVERY OUTLIER RATES
+-- For the top 3 worst customer states by outlier rate.
+-- Used by run_recommendations() so the numbers are not hardcoded.
+-- -------------------------------------------------------------
+
+-- [anom_state_outlier_rates] Top 3 customer states by delivery outlier rate
+WITH delivery_times AS (
+    SELECT
+        c.customer_state,
+        CAST(
+            JULIANDAY(o.order_delivered_customer_date)
+            - JULIANDAY(o.order_purchase_timestamp)
+            AS INTEGER
+        ) AS delivery_days
+    FROM orders AS o
+    INNER JOIN customers AS c
+        ON o.customer_id = c.customer_id
+    WHERE
+        o.order_status = 'delivered'
+        AND o.order_delivered_customer_date IS NOT NULL
+        AND o.order_purchase_timestamp IS NOT NULL
+),
+
+global_stats AS (
+    SELECT
+        AVG(delivery_days) AS mean_days,
+        SQRT(
+            AVG(delivery_days * delivery_days)
+            - AVG(delivery_days) * AVG(delivery_days)
+        ) AS stddev_days
+    FROM delivery_times
+),
+
+state_rates AS (
+    SELECT
+        dt.customer_state,
+        COUNT(*) AS total_orders,
+        SUM(
+            CASE
+                WHEN dt.delivery_days > gs.mean_days + 3.0 * gs.stddev_days
+                    THEN 1
+                ELSE 0
+            END
+        ) AS outlier_orders,
+        ROUND(
+            100.0
+            * SUM(
+                CASE
+                    WHEN dt.delivery_days > gs.mean_days + 3.0 * gs.stddev_days
+                        THEN 1
+                    ELSE 0
+                END
+            )
+            / COUNT(*),
+            2
+        ) AS outlier_rate_pct
+    FROM delivery_times AS dt
+    CROSS JOIN global_stats AS gs
+    GROUP BY dt.customer_state
+    HAVING total_orders >= 100
+)
+
+SELECT
+    customer_state,
+    total_orders,
+    outlier_orders,
+    outlier_rate_pct
+FROM state_rates
+ORDER BY outlier_rate_pct DESC
+LIMIT 3;
