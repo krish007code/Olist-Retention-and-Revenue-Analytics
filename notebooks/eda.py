@@ -3,12 +3,11 @@ eda.py
 ------
 Runs all SQL query files and produces charts saved to outputs/.
 
-Rule: SQL owns every metric definition and every number.
-      Python may compute correlations, confidence intervals, and
-      rolling medians from SQL output but must not hardcode results
-      or recalculate metrics that SQL already defines.
-
-No metric is aggregated or filtered in Python.
+Business metrics are defined in the SQL files under sql/.
+Python executes those queries, plots their output, and may
+compute correlations, confidence intervals, and rolling medians
+from query results. Recommendation targets are labelled
+constants (proposals), not query output.
 """
 
 import sqlite3
@@ -539,20 +538,22 @@ def run_retention() -> None:
     best = df_state.iloc[0]
     b_lo, b_hi = wilson_ci(int(best["returned_90d"]), int(best["total_customers"]))
 
-    # Bonferroni-corrected two-proportion z-test for each state vs national
+    # Bonferroni-corrected two-proportion z-test:
+    # each state vs all OTHER states combined (not the national
+    # total, which includes the state itself).
     n_comparisons = len(df_state)
     bonferroni_alpha = 0.05 / n_comparisons
     significant_states = []
     for _, row in df_state.iterrows():
         k = int(row["returned_90d"])
         n = int(row["total_customers"])
-        p_state = k / n
-        p_nat = ret_90 / obs_90
-        p_pool = (k + ret_90) / (n + obs_90)
-        denom = p_pool * (1 - p_pool) * (1 / n + 1 / obs_90)
-        if denom > 0:
-            z = (p_state - p_nat) / np.sqrt(denom)
-            # Two-sided normal p-value (approximation)
+        p1 = k / n
+        p2 = (ret_90 - k) / (obs_90 - n)
+        pooled = ret_90 / obs_90
+        var = pooled * (1 - pooled) * (1 / n + 1 / (obs_90 - n))
+        if var > 0:
+            z = (p1 - p2) / np.sqrt(var)
+            # Two-sided normal p-value
             p_val = float(2 * scipy_stats.norm.sf(abs(z)))
             if p_val < bonferroni_alpha:
                 significant_states.append(row["customer_state"])
@@ -561,7 +562,8 @@ def run_retention() -> None:
         sig_note = f"Significant after Bonferroni: {significant_states}"
     else:
         sig_note = (
-            f"No state is significant after Bonferroni correction "
+            f"No state differs from all other states combined after "
+            f"Bonferroni correction "
             f"(alpha={bonferroni_alpha:.4f} for {n_comparisons} comparisons)."
         )
     print(
@@ -969,20 +971,43 @@ def run_recommendations() -> None:
     print("SECTION 6: RECOMMENDATIONS")
     print("=" * 60)
 
-    # Pull live numbers from SQL rather than hardcoding
+    # All figures below come from query output; only the proposed
+    # targets (1.5%, 1.0%) are constants labelled as proposals.
     df_rates = run_query("03_retention.sql", "ret_return_rates")
     rate_30 = float(df_rates["return_rate_30d_pct"].iloc[0])
     ret_30 = int(df_rates["returned_30d"].iloc[0])
     obs_30 = int(df_rates["obs_30d"].iloc[0])
     rate_90 = float(df_rates["return_rate_90d_pct"].iloc[0])
 
+    # Delivered order count from the audit status distribution
+    df_status = run_query("01_audit.sql", "7a")
+    delivered_orders = int(
+        df_status.loc[df_status["order_status"] == "delivered", "order_cnt"].iloc[0]
+    )
+
     df_del = run_query("05_anomalies.sql", "anom_delivery_outliers")
     n_outliers = len(df_del)
-    del_pct = round(n_outliers / 96478 * 100, 1)
+    del_pct = round(n_outliers / delivered_orders * 100, 1)
+    del_mean = float(df_del["mean_delivery_days"].iloc[0])
+    del_sd = float(df_del["stddev_delivery_days"].iloc[0])
+    del_threshold = round(del_mean + 3 * del_sd)
 
     df_corr = run_query("05_anomalies.sql", "anom_review_stats")
     mean_ontime = float(df_corr["mean_score_ontime"].iloc[0])
     mean_late = float(df_corr["mean_score_late"].iloc[0])
+    pearson_r = float(df_corr["pearson_r"].iloc[0])
+
+    # Top three customer states by delivery outlier rate
+    df_state_rates = run_query("05_anomalies.sql", "anom_state_outlier_rates")
+    state_notes = ", ".join(
+        f"{row['customer_state']} ({row['outlier_rate_pct']:.1f}%)"
+        for _, row in df_state_rates.iterrows()
+    )
+
+    # Sellers above 2x platform median delivery
+    df_sellers = run_query("05_anomalies.sql", "anom_seller_baseline")
+    sellers_flagged = int(df_sellers["sellers_flagged"].iloc[0])
+    orders_covered = int(df_sellers["orders_covered"].iloc[0])
 
     recommendations = [
         {
@@ -1000,8 +1025,8 @@ def run_recommendations() -> None:
                 "limited to past purchases."
             ),
             "metric": (
-                f"Hypothesis: 30-day return rate rises from {rate_30:.2f}% "
-                "toward 1.5% in the treated cohort. "
+                f"Hypothesis (proposal): 30-day return rate rises from "
+                f"{rate_30:.2f}% toward 1.5% in the treated cohort. "
                 "Confirm with an A/B test before scaling. "
                 "Track 90-day rate as the secondary metric."
             ),
@@ -1009,22 +1034,22 @@ def run_recommendations() -> None:
         {
             "finding": (
                 f"{n_outliers:,} delivered orders ({del_pct}%) had delivery times "
-                "above mean+3 stddev (41 days). "
+                f"above mean+3 stddev ({del_threshold} days). "
                 f"Mean review score: on-time {mean_ontime:.2f} vs late {mean_late:.2f} "
-                "(observational association, Pearson r=-0.33). "
-                "Customer-state outlier rates are highest in AL (9.6%), "
-                "PA (9.2%), CE (6.6%)."
+                f"(observational association, Pearson r={pearson_r:.3f}). "
+                f"Customer-state outlier rates are highest in {state_notes}."
             ),
             "action": (
                 "Flag sellers whose median delivery time exceeds 2x the "
-                "platform median (158 sellers, 624 orders). "
+                f"platform median ({sellers_flagged} sellers, "
+                f"{orders_covered:,} orders). "
                 "Notify customers at day 15 if order has not shipped. "
                 "Track mean review score for flagged sellers as the "
                 "primary customer-impact signal."
             ),
             "metric": (
-                f"Hypothesis: delivery outlier rate drops from {del_pct}% "
-                "toward 1.0% within 2 quarters. "
+                f"Hypothesis (proposal): delivery outlier rate drops from "
+                f"{del_pct}% toward 1.0% within 2 quarters. "
                 "Monitor flagged-seller review scores. "
                 "Validate with a pilot before platform-wide demotion policy."
             ),

@@ -205,3 +205,14 @@ python notebooks/eda.py          # exit 0; 12 charts saved
 ```
 
 All 12 charts regenerated. All numbers printed by `eda.py` come from SQL query results, not hardcoded strings.
+
+---
+
+## Round 3 — targeted corrections (same branch)
+
+1. **State significance test now compares each state against all other states combined** — p1 = k/n, p2 = (K-k)/(N-n), pooled = K/N, SE = sqrt(pooled*(1-pooled)*(1/n + 1/(N-n))) — instead of a national total that includes the state itself. Bonferroni correction kept. README wording updated to match; result unchanged: no state differs significantly.
+2. **README same-day limitation corrected.** The 2.16% distinct-day rate does not exclude all 829 same-day-second-order customers: 786 had all orders on one day and are not repeaters; the other 43 later bought on another day and are counted among the 2,015 repeaters.
+3. **Removed "SQL owns every metric/all metric definitions" claims** from the eda.py docstring and load_data.py docstring.
+4. **run_recommendations() now takes every figure from query output**: delivered-order denominator from audit block 7a; outlier threshold computed from the delivery query's mean/stddev columns; Pearson r from anom_review_stats; AL/PA/CE rates from a new anom_state_outlier_rates SQL block; flagged seller and covered order counts from a new anom_seller_baseline SQL block. Only the proposed targets (1.5%, 1.0%) remain constants, labelled "Hypothesis (proposal)". Note: the median-based seller baseline query returns 159 sellers / 632 orders — this replaces the audit's 158/624, which was not reproducible exactly; README recommendation row updated accordingly.
+5. **Deleted outputs/05_repeat_vs_onettime_buyers.png** — legacy chart not referenced or generated anywhere.
+6. Added `large_file_skip_byte_limit = 0` to `.sqlfluff` so `05_anomalies.sql` (22 KB) is linted rather than skipped.
