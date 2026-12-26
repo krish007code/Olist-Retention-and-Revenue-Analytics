@@ -54,7 +54,7 @@ SP (37.4%), RJ (13.3%), MG (11.8%). The 24 remaining states share 37.5%.
 
 ![Average order value](outputs/04_avg_order_value.png)
 
-Overall AOV R$159.86 across 96,477 delivered orders. Excluding Dec 2016 (one order at R$19.62), monthly AOV ranged from R$146 (Jul 2017) to R$176 (Oct 2016). Revenue growth came from order volume, not higher spend per order.
+Overall AOV R$159.86 across 96,477 delivered orders. Excluding Dec 2016 (one order at R$19.62), monthly AOV ranged from R$146 (Jul 2017) to R$176 (Oct 2016). Order volume accounted for the growth arithmetically; spend per order did not increase.
 
 ---
 
