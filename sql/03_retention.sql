@@ -1,6 +1,6 @@
 -- =============================================================
 -- 03_retention.sql
--- Purpose : Retention metrics — every definition lives here
+-- Purpose : Retention metrics
 -- Covers  : Follow-up-restricted return rates (30d and 90d),
 --           time-to-second-order distribution,
 --           retention by customer state

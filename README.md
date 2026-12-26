@@ -133,7 +133,7 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 | # | Finding | Action | Success metric (hypothesis) |
 |---|---------|--------|------------------------------|
 | 1 | 30-day return rate 0.66% (577 of 86,909); 90-day rate 1.30%. Lower bounds due to late-2018 censoring. | A/B test a 2-email sequence: day-7 review request + reorder nudge, day-21 category discount based on purchase history (no browsing data available) | 30-day return rate rises from 0.66% toward 1.5% in the treated cohort within 90 days. Confirm with an A/B test before scaling. Track 90-day rate as the secondary metric. |
-| 2 | 1,614 delivery outliers (1.7%); on-time mean review 4.3 vs late 2.6 (Pearson r=−0.33, association not causation); AL, PA, CE have the highest customer-state outlier rates | Flag sellers with median delivery >2x platform median (159 sellers covering 632 orders); notify customers at day 15 if unshipped; track mean review score for flagged sellers | Delivery outlier rate drops from 1.7% toward 1.0% within 2 quarters. Validate with a pilot before platform-wide demotion policy. |
+| 2 | 1,614 delivery outliers (1.7%); on-time mean review 4.3 vs late 2.6 (Pearson r=−0.33, association not causation); AL, PA, CE have the highest customer-state outlier rates | Flag sellers with median delivery >2x platform median (158 sellers covering 624 orders); notify customers at day 15 if unshipped; track mean review score for flagged sellers | Delivery outlier rate drops from 1.7% toward 1.0% within 2 quarters. Validate with a pilot before platform-wide demotion policy. |
 
 ---
 

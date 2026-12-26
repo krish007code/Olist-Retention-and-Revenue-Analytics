@@ -1,6 +1,6 @@
 -- =============================================================
 -- 04_cohort.sql
--- Purpose : Cohort retention table — all definitions here
+-- Purpose : Cohort retention table
 -- Covers  : First-purchase-month cohorts, cohort sizes,
 --           retention % at calendar-month ages 0 through 12
 -- Definition: cohort_month = calendar month of a customer's
@@ -31,7 +31,7 @@
 -- SECTION 1: COHORT SIZES
 -- Number of unique customers per first-purchase month.
 -- tiny_cohort_flag = 1 when size < 50 (exclude from averages).
--- This CTE is defined once and referenced by other sections.
+-- This CTE is referenced by other sections.
 -- -------------------------------------------------------------
 
 -- [cohort_sizes] Unique customers and tiny flag per cohort month
