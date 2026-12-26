@@ -1,6 +1,6 @@
 -- =============================================================
 -- 05_anomalies.sql
--- Purpose : Anomaly flagging — all thresholds defined here
+-- Purpose : Anomaly flagging
 -- Covers  : Daily revenue Z-score anomalies, order-level
 --           payment outliers (one row per order), delivery
 --           time outliers, delivery vs review score association
@@ -573,17 +573,20 @@ FROM stats AS s;
 -- -------------------------------------------------------------
 -- SECTION 7: SELLER DELIVERY BASELINE
 -- Sellers whose median delivery time exceeds 2x the platform
--- median (10 days), and how many orders they cover.
--- Used by run_recommendations() so the numbers are not hardcoded.
--- Platform median computed as the median of all delivery days
--- across all delivered orders with non-null delivery dates.
+-- median, and how many distinct orders they cover.
+-- Deduplicates to one row per (order_id, seller_id) before
+-- computing medians so a multi-item order is not counted twice.
+-- Platform median is computed from delivered orders (one row
+-- per order) and used as the threshold denominator — no
+-- hardcoded values.
 -- -------------------------------------------------------------
 
 -- [anom_seller_baseline] Sellers above 2x platform median delivery
-WITH delivery_days AS (
-    SELECT
-        oi.seller_id,
+WITH one_row_per_order_seller AS (
+    -- One row per (order_id, seller_id) pair to avoid fan-out
+    SELECT DISTINCT
         o.order_id,
+        oi.seller_id,
         CAST(
             JULIANDAY(o.order_delivered_customer_date)
             - JULIANDAY(o.order_purchase_timestamp)
@@ -598,37 +601,59 @@ WITH delivery_days AS (
         AND o.order_purchase_timestamp IS NOT NULL
 ),
 
-platform_stats AS (
+all_order_days AS (
+    -- One row per delivered order for platform median calculation
     SELECT
-        10 AS platform_median_days,
-        COUNT(DISTINCT seller_id) AS total_sellers
-    FROM delivery_days
+        CAST(
+            JULIANDAY(order_delivered_customer_date)
+            - JULIANDAY(order_purchase_timestamp)
+            AS INTEGER
+        ) AS delivery_days
+    FROM orders
+    WHERE
+        order_status = 'delivered'
+        AND order_delivered_customer_date IS NOT NULL
+        AND order_purchase_timestamp IS NOT NULL
+),
+
+ordered_days AS (
+    SELECT
+        delivery_days,
+        ROW_NUMBER() OVER (ORDER BY delivery_days) AS rn,
+        COUNT(*) OVER () AS n_total
+    FROM all_order_days
+),
+
+platform_median AS (
+    -- True median from delivered orders (no hardcoded value)
+    SELECT AVG(delivery_days) AS med_days
+    FROM ordered_days
+    WHERE rn IN ((n_total + 1) / 2, (n_total + 2) / 2)
 ),
 
 seller_counts AS (
     SELECT
         seller_id,
         COUNT(*) AS n_rows
-    FROM delivery_days
+    FROM one_row_per_order_seller
     GROUP BY seller_id
 ),
 
 seller_ranked AS (
     SELECT
-        dd.seller_id,
-        dd.delivery_days,
+        s.seller_id,
+        s.delivery_days,
         sc.n_rows,
         ROW_NUMBER() OVER (
-            PARTITION BY dd.seller_id
-            ORDER BY dd.delivery_days
+            PARTITION BY s.seller_id
+            ORDER BY s.delivery_days
         ) AS rn
-    FROM delivery_days AS dd
+    FROM one_row_per_order_seller AS s
     INNER JOIN seller_counts AS sc
-        ON dd.seller_id = sc.seller_id
+        ON s.seller_id = sc.seller_id
 ),
 
 seller_median AS (
-    -- Median = AVG of the middle one or two ordered rows per seller
     SELECT
         seller_id,
         AVG(delivery_days) AS median_delivery_days
@@ -638,25 +663,24 @@ seller_median AS (
 ),
 
 flagged_sellers AS (
-    -- Threshold: median delivery > 2x platform median (10 days)
-    SELECT seller_id AS flagged_seller_id
-    FROM seller_median
-    WHERE median_delivery_days > 20
+    SELECT sm.seller_id AS flagged_seller_id
+    FROM seller_median AS sm
+    CROSS JOIN platform_median AS pm
+    WHERE sm.median_delivery_days > 2.0 * pm.med_days
 ),
 
 flagged_orders AS (
-    SELECT DISTINCT dd.order_id AS order_id
-    FROM delivery_days AS dd
+    SELECT DISTINCT s.order_id AS order_id
+    FROM one_row_per_order_seller AS s
     INNER JOIN flagged_sellers AS fs
-        ON dd.seller_id = fs.flagged_seller_id
+        ON s.seller_id = fs.flagged_seller_id
 )
 
 SELECT
-    ps.total_sellers AS total_sellers,
-    ps.platform_median_days AS platform_median_days,
+    ROUND(pm.med_days, 1) AS platform_median_days,
     (SELECT COUNT(*) AS flagged_cnt FROM flagged_sellers) AS sellers_flagged,
     (SELECT COUNT(*) AS flagged_cnt FROM flagged_orders) AS orders_covered
-FROM platform_stats AS ps;
+FROM platform_median AS pm;
 
 
 -- -------------------------------------------------------------
