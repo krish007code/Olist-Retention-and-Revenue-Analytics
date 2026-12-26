@@ -263,6 +263,19 @@ SELECT
     COUNT(*) - COUNT(DISTINCT review_id) AS duplicate_cnt
 FROM order_reviews;
 
+-- [5f] Orders with more than one review row
+-- 547 orders have >1 review; the delivery-review analysis
+-- deduplicates by taking AVG(review_score) per order_id.
+SELECT
+    'orders with more than one review row' AS chk,
+    COUNT(*) AS order_cnt
+FROM (
+    SELECT order_id
+    FROM order_reviews
+    GROUP BY order_id
+    HAVING COUNT(*) > 1
+) AS multi_review_orders;
+
 
 -- -------------------------------------------------------------
 -- SECTION 6: BROKEN FOREIGN KEY CHECKS
