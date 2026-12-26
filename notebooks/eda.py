@@ -379,21 +379,241 @@ def run_revenue() -> None:
 
 
 # ===========================================================================
-# SECTION 3 — RETENTION  (Phase 3 — placeholder)
+# SECTION 3 — RETENTION
+# Three charts fed directly by named SQL blocks.
+# No metric is recalculated here.
 # ===========================================================================
 
 
 def run_retention() -> None:
-    """Repeat purchase rate and time-to-second-order — populated in Phase 3."""
+    """Run retention queries and save three charts to outputs/."""
+    print("=" * 60)
+    print("SECTION 3: RETENTION")
+    print("=" * 60)
+
+    sql_file = "03_retention.sql"
+
+    # ------------------------------------------------------------------
+    # Chart 5: Repeat vs one-time buyer split (donut / pie)
+    # SQL block: ret_repeat_rate
+    # ------------------------------------------------------------------
+    print("\n[ret_repeat_rate] Overall repeat purchase rate")
+    df_rate = run_query(sql_file, "ret_repeat_rate")
+    print(df_rate.to_string(index=False))
+
+    repeat = int(df_rate["repeat_buyers"].iloc[0])
+    one_time = int(df_rate["one_time_buyers"].iloc[0])
+    repeat_pct = float(df_rate["repeat_rate_pct"].iloc[0])
+
+    fig, ax = plt.subplots(figsize=(6, 6))
+    _wedges, _texts, autotexts = ax.pie(
+        [repeat, one_time],
+        labels=["Repeat buyers", "One-time buyers"],
+        autopct="%1.1f%%",
+        startangle=90,
+        colors=["steelblue", "lightcoral"],
+        wedgeprops={"edgecolor": "white", "linewidth": 2},
+    )
+    for at in autotexts:
+        at.set_fontsize(12)
+        at.set_fontweight("bold")
+    ax.set_title(
+        "Repeat vs One-Time Buyers\n(Delivered Orders)",
+        fontsize=13,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    save_fig(fig, "05_repeat_vs_onettime_buyers.png")
+
+    print(
+        f"  Finding: Only {repeat_pct:.1f}% of customers ever place a second "
+        f"order ({repeat:,} of {repeat + one_time:,}). "
+        "Re-engagement is the single largest growth lever available."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 6: Time-to-second-order distribution (bucket bar chart)
+    # SQL block: ret_time_buckets
+    # ------------------------------------------------------------------
+    print("\n[ret_time_buckets] Time-to-second-order distribution")
+    df_buckets = run_query(sql_file, "ret_time_buckets")
+    print(df_buckets.to_string(index=False))
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    bars = ax.bar(
+        df_buckets["day_bucket"],
+        df_buckets["customer_cnt"],
+        color="steelblue",
+        alpha=0.85,
+        edgecolor="white",
+    )
+    ax.bar_label(
+        bars,
+        labels=[
+            f"{v:,}\n({p:.0f}%)"
+            for v, p in zip(
+                df_buckets["customer_cnt"],
+                df_buckets["pct_of_repeats"],
+                strict=True,
+            )
+        ],
+        padding=4,
+        fontsize=8,
+    )
+    ax.set_xlabel("Days between first and second order")
+    ax.set_ylabel("Number of customers")
+    ax.set_title(
+        "Time to Second Order — Among Repeat Buyers",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    save_fig(fig, "06_time_to_second_order.png")
+
+    early_bucket = df_buckets.iloc[0]
+    print(
+        f"  Finding: {early_bucket['pct_of_repeats']:.0f}% of repeat buyers "
+        f"return within {early_bucket['day_bucket']}. "
+        "The re-engagement window is tight — interventions after 30 days "
+        "face sharply diminishing returns."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 7: Repeat rate by state (horizontal bar, top 15)
+    # SQL block: ret_by_state
+    # ------------------------------------------------------------------
+    print("\n[ret_by_state] Repeat purchase rate by state")
+    df_state = run_query(sql_file, "ret_by_state")
+    print(df_state.to_string(index=False))
+
+    top15 = df_state.head(15).iloc[::-1]
+
+    fig, ax = plt.subplots(figsize=(9, 6))
+    bars = ax.barh(
+        top15["customer_state"],
+        top15["repeat_rate_pct"],
+        color="mediumseagreen",
+        alpha=0.85,
+    )
+    ax.bar_label(
+        bars,
+        labels=[f"{v:.1f}%" for v in top15["repeat_rate_pct"]],
+        padding=4,
+        fontsize=8,
+    )
+    overall_rate = float(df_rate["repeat_rate_pct"].iloc[0])
+    ax.axvline(
+        overall_rate,
+        color="tomato",
+        linestyle="--",
+        linewidth=1.2,
+        label=f"Overall rate: {overall_rate:.1f}%",
+    )
+    ax.set_xlabel("Repeat purchase rate (%)")
+    ax.set_title(
+        "Repeat Purchase Rate by State (min 100 customers)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax.legend(fontsize=9)
+    fig.tight_layout()
+    save_fig(fig, "07_retention_by_state.png")
+
+    best_state = df_state.iloc[0]
+    print(
+        f"  Finding: {best_state['customer_state']} has the highest repeat "
+        f"rate at {best_state['repeat_rate_pct']:.1f}% — "
+        f"{best_state['repeat_rate_pct'] - overall_rate:.1f} pp above the "
+        "national average. Worth investigating what drives this."
+    )
+
+    print("\nRetention section complete. Proceed to Section 4 — Cohort.\n")
 
 
 # ===========================================================================
-# SECTION 4 — COHORT     (Phase 3 — placeholder)
+# SECTION 4 — COHORT
+# Builds the classic cohort retention heatmap entirely from SQL output.
+# Python pivots the two SQL result sets — no recalculation.
 # ===========================================================================
 
 
 def run_cohort() -> None:
-    """Cohort retention heatmap — populated in Phase 3."""
+    """Build cohort retention heatmap from SQL output and save to outputs/."""
+    print("=" * 60)
+    print("SECTION 4: COHORT RETENTION")
+    print("=" * 60)
+
+    # ------------------------------------------------------------------
+    # Chart 8: Cohort retention heatmap
+    # SQL blocks: cohort_activity + cohort_sizes
+    # Python pivot: active_customers / cohort_size * 100
+    # ------------------------------------------------------------------
+    print("\n[cohort_activity + cohort_sizes] Building cohort heatmap")
+    df_activity = run_query("04_cohort.sql", "cohort_activity")
+    df_sizes = run_query("04_cohort.sql", "cohort_sizes")
+
+    # Pivot activity: rows = cohort_month, cols = month_age
+    pivot = df_activity.pivot_table(
+        index="cohort_month",
+        columns="month_age",
+        values="active_customers",
+        aggfunc="sum",
+    )
+
+    # Merge cohort sizes to calculate retention %
+    sizes = df_sizes.set_index("cohort_month")["cohort_size"]
+    # Divide each row by its cohort size and multiply by 100
+    retention = pivot.div(sizes, axis=0).multiply(100).round(1)
+
+    # Keep only month ages 0-12 and cohorts with enough history
+    retention = retention.loc[:, retention.columns <= 12]
+
+    # Drop cohorts from Sep-Oct 2018 — too recent for meaningful age > 0
+    retention = retention[retention.index <= "2018-07"]
+
+    print(
+        f"  Cohort matrix: {retention.shape[0]} cohorts x {retention.shape[1]} month ages"
+    )
+    print(retention.to_string())
+
+    fig, ax = plt.subplots(figsize=(14, 8))
+    sns.heatmap(
+        retention,
+        ax=ax,
+        annot=True,
+        fmt=".0f",
+        cmap="YlOrRd_r",
+        linewidths=0.4,
+        linecolor="white",
+        cbar_kws={"label": "Retention %", "shrink": 0.6},
+        vmin=0,
+        vmax=100,
+    )
+    ax.set_title(
+        "Monthly Cohort Retention (%) — Delivered Orders\n"
+        "Row = first purchase month  |  Column = months since first order",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax.set_xlabel("Month age (months since first order)")
+    ax.set_ylabel("Cohort (first purchase month)")
+    fig.tight_layout()
+    save_fig(fig, "08_cohort_retention_heatmap.png")
+
+    # Finding: month-1 retention (the most critical drop-off)
+    if 1 in retention.columns:
+        m1_avg = retention[1].dropna().mean()
+        m1_max = retention[1].dropna().max()
+        m1_max_cohort = retention[1].idxmax()
+        print(
+            f"  Finding: Average month-1 retention is {m1_avg:.1f}%. "
+            f"Best cohort is {m1_max_cohort} at {m1_max:.1f}%. "
+            "The steep drop from month 0 (100%) to month 1 confirms "
+            "that the first 30 days post-purchase is the critical "
+            "re-engagement window."
+        )
+
+    print("\nCohort section complete. Proceed to Section 5 — Anomalies.\n")
 
 
 # ===========================================================================
