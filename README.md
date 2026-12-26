@@ -1,7 +1,6 @@
 # Olist Retention & Revenue Analytics
 
 > End-to-end Business Intelligence pipeline on the Brazilian E-Commerce (Olist) dataset.
-> SQL owns every metric definition. Python runs queries and produces visuals.
 
 Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate all numbers and charts.
 
@@ -11,9 +10,9 @@ Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate
 
 Five things a decision-maker needs in under a minute:
 
-1. **Revenue grew 9x in ten months then held steady.** Monthly revenue went from R$127K in January 2017 to R$1.15M in November 2017 (9.0x). Through 2018 it held at roughly R$1M/month. This was driven entirely by order volume — overall average order value was R$160 and stayed flat throughout. Delivered revenue ends August 2018; September and October 2018 orders were canceled or still in transit at the dataset cutoff.
+1. **Revenue grew 9x in ten months then held steady.** Monthly revenue went from R$127K in January 2017 to R$1.15M in November 2017 (9.0x). Through 2018 it held at roughly R$1M/month. Order volume accounted for almost all of this growth arithmetically — AOV fell from R$170 in January 2017 to R$158 in November 2017, so the 9x revenue increase was accompanied by a modest decline in spend per order, not an increase. Delivered revenue ends August 2018; September and October 2018 orders were canceled or still in transit at the dataset cutoff.
 
-2. **Very few customers come back.** The 30-day return rate is **0.66%** (577 of 86,909 customers observed for at least 30 days). The 90-day return rate is **1.30%** (978 of 75,387 customers). These are lower bounds because customers acquired late in 2018 have had less time to return. Among the 2,015 customers who did return on a later calendar day, 30% did so within 30 days.
+2. **Very few customers come back.** The 30-day return rate is **0.66%** (577 of 86,909 customers observed for at least 30 days). The 90-day return rate is **1.30%** (978 of 75,387 customers). These are lower bounds because customers acquired late in 2018 have had less time to return. 2,015 customers bought again on a later calendar day. 786 had all their orders on the same day and are not counted as repeaters.
 
 3. **Revenue is geographically and categorically concentrated.** São Paulo accounts for 37.4% of all revenue; the top 3 states (SP, RJ, MG) are 62.5%. After correcting a join fan-out in earlier versions, the top 3 product categories are health\_beauty (9.2%), watches\_gifts (8.2%), and bed\_bath\_table (7.9%) — together 25.3% of revenue.
 
@@ -31,7 +30,7 @@ Five things a decision-maker needs in under a minute:
 
 ![Monthly revenue](outputs/01_monthly_revenue_trend.png)
 
-Revenue grew 9.0x from Jan 2017 (R$127K) to Nov 2017 (R$1.15M, +53.6% MoM). Growth flattened through 2018. The dataset has 22 months of delivered revenue (Oct 2016, Dec 2016, Jan–Aug 2017, Jan–Aug 2018).
+Revenue grew 9.0x from Jan 2017 (R$127K) to Nov 2017 (R$1.15M, +53.6% MoM). Growth flattened through 2018. The dataset has 22 months of delivered revenue (Oct 2016, Dec 2016, Jan–Dec 2017, and Jan–Aug 2018).
 
 ---
 
@@ -81,7 +80,7 @@ Among 2,015 distinct-day repeat buyers: 30% return within 30 days. The distribut
 
 ![Retention by state](outputs/07_retention_by_state.png)
 
-ES leads at 1.95% but its 95% CI is 1.4–2.8%, which overlaps the national 90-day rate of 1.30% (CI 1.2–1.4%). No state difference is statistically distinguishable from the national rate.
+ES leads at 1.95% but its 95% CI is 1.4–2.8%, which overlaps the national 90-day rate of 1.30% (CI 1.2–1.4%). After a Bonferroni correction for 24 comparisons (alpha = 0.002), no state difference remains significant.
 
 ---
 
@@ -155,7 +154,7 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 | **Payment Outlier** | Distinct order whose `SUM(payment_value)` exceeds mean + 3 × stddev. 1,698 distinct orders. | `sql/05_anomalies.sql` — `anom_payment_outliers` |
 | **Delivery Outlier** | Order whose delivery days exceed mean + 3 × stddev. 1,614 orders. | `sql/05_anomalies.sql` — `anom_delivery_outliers` |
 | **Pearson r (delivery vs review)** | Computed in SQL from order-level delivery days and mean review score (one review per order). = −0.334, n=95,824 pairs. | `sql/05_anomalies.sql` — `anom_review_stats` |
-| **Seller Gap** | `demand_share_pct − seller_share_pct` by state; negative means under-supplied. | `sql/06_seller_gap.sql` — `seller_gap` |
+| **Seller Gap** | `seller_share_pct - demand_share_pct` by state; negative means the state is under-supplied (demand exceeds seller share). | `sql/06_seller_gap.sql` — `seller_gap` |
 
 ---
 
@@ -206,7 +205,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Tested on Python 3.14.8.
+Tested on Python 3.14.8. Add `python_requires = ">=3.9"` or pin with `.python-version` if reproducibility across versions is required.
 
 ### 3. Build the SQLite database
 

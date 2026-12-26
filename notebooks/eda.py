@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from scipy import stats as scipy_stats
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -110,6 +111,10 @@ def run_audit() -> None:
         df = run_query(sql_file, label)
         print(df.to_string(index=False))
 
+    print("\n[5f] Orders with more than one review row")
+    df = run_query(sql_file, "5f")
+    print(df.to_string(index=False))
+
     print("\n[6a-6g] Broken foreign key checks")
     for label in ["6a", "6b", "6c", "6d", "6e", "6f", "6g"]:
         df = run_query(sql_file, label)
@@ -131,6 +136,14 @@ def run_audit() -> None:
     print("\n[8a] Payment vs item price reconciliation")
     df = run_query(sql_file, "8a")
     print(df.to_string(index=False))
+    gap_gt1 = int(df["orders_gap_gt_1_brl"].iloc[0])
+    max_gap = float(df["max_abs_gap_brl"].iloc[0])
+    print(
+        f"  Note: {gap_gt1:,} orders have a payment/item gap > R$1 "
+        f"(maximum R${max_gap:.2f}). "
+        "This is not explained by rounding alone — investigate the "
+        "gap distribution before attributing to instalments."
+    )
 
     print("\n[9a] Customer ID cardinality")
     df = run_query(sql_file, "9a")
@@ -346,7 +359,8 @@ def run_revenue() -> None:
         f"Excluding Dec 2016 (1 order), monthly range "
         f"R${aov_min['avg_order_value']:.0f} ({aov_min['order_month']}) "
         f"to R${aov_max['avg_order_value']:.0f} ({aov_max['order_month']}). "
-        "Order volume, not spend per order, drove revenue growth."
+        "Order volume accounted for almost all of the revenue growth arithmetically; "
+        "AOV fell from R$170 (Jan 2017) to R$158 (Nov 2017)."
     )
 
     print("\nRevenue section complete. Proceed to Section 3 - Retention.\n")
@@ -524,19 +538,42 @@ def run_retention() -> None:
 
     best = df_state.iloc[0]
     b_lo, b_hi = wilson_ci(int(best["returned_90d"]), int(best["total_customers"]))
+
+    # Bonferroni-corrected two-proportion z-test for each state vs national
+    n_comparisons = len(df_state)
+    bonferroni_alpha = 0.05 / n_comparisons
+    significant_states = []
+    for _, row in df_state.iterrows():
+        k = int(row["returned_90d"])
+        n = int(row["total_customers"])
+        p_state = k / n
+        p_nat = ret_90 / obs_90
+        p_pool = (k + ret_90) / (n + obs_90)
+        denom = p_pool * (1 - p_pool) * (1 / n + 1 / obs_90)
+        if denom > 0:
+            z = (p_state - p_nat) / np.sqrt(denom)
+            # Two-sided normal p-value (approximation)
+            p_val = float(2 * scipy_stats.norm.sf(abs(z)))
+            if p_val < bonferroni_alpha:
+                significant_states.append(row["customer_state"])
+
+    if significant_states:
+        sig_note = f"Significant after Bonferroni: {significant_states}"
+    else:
+        sig_note = (
+            f"No state is significant after Bonferroni correction "
+            f"(alpha={bonferroni_alpha:.4f} for {n_comparisons} comparisons)."
+        )
     print(
         f"  Finding: {best['customer_state']} leads at "
         f"{best['return_rate_90d_pct']:.2f}% (95% CI {b_lo:.1f}-{b_hi:.1f}%). "
         f"National 90-day rate {rate_90:.2f}% (CI {nat_lo:.1f}-{nat_hi:.1f}%). "
-        "State CIs overlap the national rate - differences are not "
-        "statistically distinguishable."
+        f"{sig_note}"
     )
 
     print("\nRetention section complete. Proceed to Section 4 - Cohort.\n")
 
 
-# ===========================================================================
-# SECTION 4 - COHORT
 # ===========================================================================
 
 
