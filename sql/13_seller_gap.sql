@@ -1,14 +1,5 @@
--- =============================================================
--- 06_seller_gap.sql
--- Purpose : Seller supply vs customer demand gap by state
--- Covers  : Demand share, seller share, delivery outlier rate,
---           sellers per 1000 orders per state
--- Note    : seller_state column exists in the sellers table.
---           The claim "we have customer state but not seller
---           state" in earlier versions was incorrect.
--- Dialect : ANSI SQL (SQLite)
--- =============================================================
-
+-- 13_seller_gap.sql
+-- Demand share vs seller share and late-delivery rate by state.
 
 -- [seller_gap] Demand share vs seller share vs late-delivery rate by state
 WITH state_demand AS (

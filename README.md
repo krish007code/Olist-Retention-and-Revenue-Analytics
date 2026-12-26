@@ -2,7 +2,7 @@
 
 > End-to-end Business Intelligence pipeline on the Brazilian E-Commerce (Olist) dataset.
 
-Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate all numbers and charts.
+Run `python notebooks/load_data.py` then execute `notebooks/eda.ipynb` (`jupyter nbconvert --to notebook --execute --inplace notebooks/eda.ipynb`) to regenerate all numbers and charts.
 
 ---
 
@@ -141,20 +141,20 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 
 | Metric | Definition | Source |
 |--------|-----------|--------|
-| **Monthly Revenue** | `SUM(payment_value)` for delivered orders with `payment_value > 0`, grouped by calendar month | `sql/02_revenue.sql` — `rev_monthly` |
-| **Revenue Growth Ratio** | `nov_2017_revenue / jan_2017_revenue` = 9.04x | `sql/02_revenue.sql` — `rev_growth_ratio` |
-| **Allocated Category Revenue** | Each order's total payment is distributed across its items proportionally by `(price + freight_value) / order_item_total`. Avoids the items × payments fan-out that inflated totals by 28% in earlier versions. | `sql/02_revenue.sql` — `rev_by_category` |
-| **Overall AOV** | `SUM(payment_value) / COUNT(DISTINCT order_id)` = R$159.86 across 96,477 delivered orders | `sql/02_revenue.sql` — `rev_overall_aov` |
-| **30-day Return Rate** | Customers whose first delivered order is on or before 2018-07-30 (at least 30 days of follow-up) who placed a second delivered order on a later calendar day within 30 days. = 0.66% (577 / 86,909) | `sql/03_retention.sql` — `ret_return_rates` |
-| **90-day Return Rate** | Same logic, 90-day window, denominator cutoff 2018-05-31. = 1.30% (978 / 75,387) | `sql/03_retention.sql` — `ret_return_rates` |
-| **Distinct-day Repeat Rate** | Customers with delivered orders on more than one calendar day / total delivered customers. = 2.16% (2,015 / 93,358). | `sql/03_retention.sql` — `ret_return_rates` |
-| **Cohort Retention %** | `active_customers / cohort_size × 100` per cohort per calendar-month age. Computed in SQL. Tiny cohorts (size < 50) excluded from averages. Month age is calendar-month difference, not rolling 30 days. | `sql/04_cohort.sql` — `cohort_retention` |
-| **Daily Revenue Z-score** | `(daily_revenue − mean) / stddev` on delivered revenue days from 2017-01-05 onward (602 days, no gaps). Lower threshold is negative so drops cannot be Z-score flagged. | `sql/05_anomalies.sql` — `anom_daily_revenue` |
-| **Rolling Median Ratio** | `daily_revenue / 7-day centred rolling median`. Computed in Python on the SQL daily revenue output. Flags days with ratio < 0.5. | `notebooks/eda.py` — `run_anomalies()` |
-| **Payment Outlier** | Distinct order whose `SUM(payment_value)` exceeds mean + 3 × stddev. 1,698 distinct orders. | `sql/05_anomalies.sql` — `anom_payment_outliers` |
-| **Delivery Outlier** | Order whose delivery days exceed mean + 3 × stddev. 1,614 orders. | `sql/05_anomalies.sql` — `anom_delivery_outliers` |
-| **Pearson r (delivery vs review)** | Computed in SQL from order-level delivery days and mean review score (one review per order). = −0.334, n=95,824 pairs. | `sql/05_anomalies.sql` — `anom_review_stats` |
-| **Seller Gap** | `seller_share_pct - demand_share_pct` by state; negative means the state is under-supplied (demand exceeds seller share). | `sql/06_seller_gap.sql` — `seller_gap` |
+| **Monthly Revenue** | `SUM(payment_value)` for delivered orders with `payment_value > 0`, grouped by calendar month | `sql/04_revenue_trends.sql` — `rev_monthly` |
+| **Revenue Growth Ratio** | `nov_2017_revenue / jan_2017_revenue` = 9.04x | `sql/04_revenue_trends.sql` — `rev_growth_ratio` |
+| **Allocated Category Revenue** | Each order's total payment is distributed across its items proportionally by `(price + freight_value) / order_item_total`. Avoids the items × payments fan-out that inflated totals by 28% in earlier versions. | `sql/05_revenue_breakdowns.sql` — `rev_by_category` |
+| **Overall AOV** | `SUM(payment_value) / COUNT(DISTINCT order_id)` = R$159.86 across 96,477 delivered orders | `sql/04_revenue_trends.sql` — `rev_overall_aov` |
+| **30-day Return Rate** | Customers whose first delivered order is on or before 2018-07-30 (at least 30 days of follow-up) who placed a second delivered order on a later calendar day within 30 days. = 0.66% (577 / 86,909) | `sql/06_retention_rates.sql` — `ret_return_rates` |
+| **90-day Return Rate** | Same logic, 90-day window, denominator cutoff 2018-05-31. = 1.30% (978 / 75,387) | `sql/06_retention_rates.sql` — `ret_return_rates` |
+| **Distinct-day Repeat Rate** | Customers with delivered orders on more than one calendar day / total delivered customers. = 2.16% (2,015 / 93,358). | `sql/06_retention_rates.sql` — `ret_return_rates` |
+| **Cohort Retention %** | `active_customers / cohort_size × 100` per cohort per calendar-month age. Computed in SQL. Tiny cohorts (size < 50) excluded from averages. Month age is calendar-month difference, not rolling 30 days. | `sql/08_cohort_retention.sql` — `cohort_retention` |
+| **Daily Revenue Z-score** | `(daily_revenue − mean) / stddev` on delivered revenue days from 2017-01-05 onward (602 days, no gaps). Lower threshold is negative so drops cannot be Z-score flagged. | `sql/09_anomalies_daily_revenue.sql` — `anom_daily_revenue` |
+| **Rolling Median Ratio** | `daily_revenue / 7-day centred rolling median`. Computed in Python on the SQL daily revenue output. Flags days with ratio < 0.5. | `notebooks/eda.ipynb` — Anomalies |
+| **Payment Outlier** | Distinct order whose `SUM(payment_value)` exceeds mean + 3 × stddev. 1,698 distinct orders. | `sql/10_anomalies_payment_outliers.sql` — `anom_payment_outliers` |
+| **Delivery Outlier** | Order whose delivery days exceed mean + 3 × stddev. 1,614 orders. | `sql/11_anomalies_delivery.sql` — `anom_delivery_outliers` |
+| **Pearson r (delivery vs review)** | Computed in SQL from order-level delivery days and mean review score (one review per order). = −0.334, n=95,824 pairs. | `sql/11_anomalies_delivery.sql` — `anom_review_stats` |
+| **Seller Gap** | `seller_share_pct - demand_share_pct` by state; negative means the state is under-supplied (demand exceeds seller share). | `sql/13_seller_gap.sql` — `seller_gap` |
 
 ---
 
@@ -164,7 +164,7 @@ Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 |---------|-----------|--------|
 | 0.66% / 1.30% return rates | Customers acquired after Jul/May 2018 are excluded from 30d/90d denominators. These are lower bounds, not equilibrium figures. | Cohort data shows later cohorts have fewer follow-up months. The true long-run rate is higher. |
 | Revenue growth 2018 | Delivered data ends Aug 2018. We cannot distinguish market dynamics from dataset truncation. | Do not interpret the 2018 plateau without external data. |
-| Geographic concentration | Customer state is known; seller state also exists. Revenue concentration may partly reflect SP-based sellers shipping nationally. | Use `06_seller_gap.sql` for a demand-vs-supply view by state. |
+| Geographic concentration | Customer state is known; seller state also exists. Revenue concentration may partly reflect SP-based sellers shipping nationally. | Use `sql/13_seller_gap.sql` for a demand-vs-supply view by state. |
 | Same-day split orders | 829 customers have a second order on the same calendar day as their first. The 2.16% distinct-day rate does not exclude all of them: 786 had all their orders on one day and are not repeaters; the other 43 later bought on another day and are counted among the 2,015 repeaters. | The all-orders figure (2,801 / 93,358 = 3.0%) additionally counts the 786 same-day-only customers and is reported once for reference. |
 | Cohort month indexing | Month age is calendar-month difference. A customer who orders on Feb 28 and returns on Mar 1 appears in month 1. 2016-10 has no month-1 observation. | Cohort retention % is not equivalent to "returned within 30 days." Charts label this explicitly. |
 | Delivery batch event | 38 outliers share 2017-09-19 as delivery date (21 of the worst 50); 282 delivered orders total on that date. | The 1,614 outlier count may overstate genuine late shipments. |
@@ -218,10 +218,12 @@ Reads all 9 CSVs and writes `olist.db`. Verifies exact row counts against the Ka
 ### 4. Run the full analysis
 
 ```bash
-python notebooks/eda.py
+jupyter nbconvert --to notebook --execute --inplace notebooks/eda.ipynb
 ```
 
-Runs all SQL queries, prints findings, and saves 12 charts to `outputs/`. Runtime: under 2 minutes.
+Or open interactively with `jupyter lab notebooks/eda.ipynb` and run all cells.
+
+Runs all SQL queries from `sql/`, prints findings, displays inline charts, and saves 12 PNGs to `outputs/`. Runtime: under 2 minutes.
 
 The SQLite database (`olist.db`) and raw CSVs are excluded from version control via `.gitignore`.
 
@@ -233,18 +235,22 @@ The SQLite database (`olist.db`) and raw CSVs are excluded from version control 
 ├── data/
 │   └── archive/              # raw CSVs from Kaggle (not committed)
 ├── sql/
-│   ├── 01_audit.sql          # row counts, nulls, duplicate PKs, broken FKs
-│   ├── 02_revenue.sql        # monthly trend, growth ratio, category allocation,
-│   │                         # state revenue, AOV
-│   ├── 03_retention.sql      # 30d/90d follow-up restricted return rates,
-│   │                         # time-to-second-order, retention by state
-│   ├── 04_cohort.sql         # cohort sizes, activity, retention % (in SQL)
-│   ├── 05_anomalies.sql      # daily Z-score (from 2017-01-05), payment outliers,
-│   │                         # delivery outliers, review association, Pearson r
-│   └── 06_seller_gap.sql     # demand vs seller share by state
+│   ├── 01_audit_counts_and_nulls.sql         # row counts and null rates
+│   ├── 02_audit_keys_and_joins.sql           # duplicate PKs, multi-review orders, FKs
+│   ├── 03_audit_sanity_and_reconciliation.sql # status, value checks, payment gap, customer IDs
+│   ├── 04_revenue_trends.sql                 # monthly trend, growth ratio, AOV
+│   ├── 05_revenue_breakdowns.sql             # category allocation and state revenue
+│   ├── 06_retention_rates.sql                # 30d/90d return rates and rate by state
+│   ├── 07_retention_time_to_second.sql       # days to second order and buckets
+│   ├── 08_cohort_retention.sql               # cohort sizes, activity, retention %
+│   ├── 09_anomalies_daily_revenue.sql        # daily Z-score spikes (from 2017-01-05)
+│   ├── 10_anomalies_payment_outliers.sql     # high-value order outliers
+│   ├── 11_anomalies_delivery.sql             # delivery outliers, review stats, seller baseline
+│   ├── 12_anomalies_summary.sql              # anomaly counts by type
+│   └── 13_seller_gap.sql                     # demand vs seller share by state
 ├── notebooks/
-│   ├── load_data.py          # loads CSVs -> olist.db; verifies exact row counts
-│   └── eda.py                # runs all SQL, produces and saves 12 charts
+│   ├── load_data.py                          # loads CSVs -> olist.db; verifies exact row counts
+│   └── eda.ipynb                             # runs all SQL, shows and saves 12 charts
 ├── outputs/                  # saved chart images (committed)
 ├── .sqlfluff                 # dialect=ansi, line-length=88
 ├── ruff.toml                 # line-length=88
