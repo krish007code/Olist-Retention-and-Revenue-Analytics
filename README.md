@@ -3,7 +3,7 @@
 > End-to-end Business Intelligence pipeline on the Brazilian E-Commerce (Olist) dataset.
 > SQL owns every metric definition. Python runs queries and produces visuals.
 
-Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate all numbers and charts from scratch.
+Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate all numbers and charts.
 
 ---
 
@@ -11,15 +11,15 @@ Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate
 
 Five things a decision-maker needs in under a minute:
 
-1. **Revenue grew 9x in 10 months then plateaued.** Monthly revenue went from R$127K in January 2017 to R$1.15M in November 2017 (9.0x). Through 2018 it held at ~R$1M/month. Volume drove this — overall average order value was R$160 and monthly AOV stayed flat throughout. Delivered revenue ends August 2018; September and October 2018 orders were canceled or still in transit at the dataset cutoff.
+1. **Revenue grew 9x in ten months then held steady.** Monthly revenue went from R$127K in January 2017 to R$1.15M in November 2017 (9.0x). Through 2018 it held at roughly R$1M/month. This was driven entirely by order volume — overall average order value was R$160 and stayed flat throughout. Delivered revenue ends August 2018; September and October 2018 orders were canceled or still in transit at the dataset cutoff.
 
-2. **2.1% of customers return for a second purchase on a different day.** Of 93,358 unique customers with at least one delivered order, 2,015 (2.1%) placed a second order on a later calendar day. Including same-day split orders raises this to 3.0% (2,801 of 93,214). Among distinct-day repeat buyers, 30% return within 30 days. Month-1 cohort retention averages 0.47% across mature cohorts (excluding two single-customer cohorts).
+2. **Very few customers come back.** The 30-day return rate is **0.66%** (577 of 86,909 customers observed for at least 30 days). The 90-day return rate is **1.30%** (978 of 75,387 customers). These are lower bounds because customers acquired late in 2018 have had less time to return. Among the 2,015 customers who did return on a later calendar day, 30% did so within 30 days.
 
-3. **Revenue is geographically concentrated.** São Paulo accounts for 37.4% of all revenue. The top 3 states (SP, RJ, MG) together are 62.5%. The top 3 product categories after correct payment allocation (health\_beauty, watches\_gifts, bed\_bath\_table) are 25.3% of revenue. Previous versions overstated category totals by 28% due to a join fan-out bug.
+3. **Revenue is geographically and categorically concentrated.** São Paulo accounts for 37.4% of all revenue; the top 3 states (SP, RJ, MG) are 62.5%. After correcting a join fan-out in earlier versions, the top 3 product categories are health\_beauty (9.2%), watches\_gifts (8.2%), and bed\_bath\_table (7.9%) — together 25.3% of revenue.
 
-4. **Anomalies are real but require care in interpretation.** 13 daily revenue Z-score spikes (all positive — the global lower threshold is below zero, so drop anomalies require a different method). Rolling-median analysis flags 10 additional low-revenue days. 1,698 distinct orders exceed mean+3 stddev payment value (top outlier R$13,664 = 86x the mean). 1,614 orders have delivery times above mean+3 stddev; 38 of the worst cases share a 2017-09-19 delivery date, suggesting a possible batch/data-entry event rather than individual shipment failures.
+4. **Anomalies are identifiable and mostly explainable.** The daily revenue analysis starts from 2017-01-05 (9 sparse pre-2017 days excluded to avoid inflating std dev). From that date, 12 Z-score spikes were found — all positive; the lower threshold is below zero so revenue drops require a rolling-median method instead. The Nov 24 2017 Black Friday spike (Z=10.5, R$175K) dominates. 1,614 delivery outliers exist; 38 share a 2017-09-19 delivery date, suggesting a possible batch/data-entry event.
 
-5. **Late delivery is strongly associated with lower review scores.** Mean review score drops from 4.4 (delivery ≤7 days) to 2.3 (31–45 days). This is an observational association (Pearson r = −0.33), not a causal estimate, but it supports delivery SLA as the highest-leverage operational metric.
+5. **Late delivery is associated with lower review scores.** Mean review score drops from 4.4 (deliveries ≤7 days) to 2.3 (31–45 days). On-time orders average 4.3 vs 2.6 for late orders (Pearson r=−0.33, 95,824 order-review pairs). This is an observational association, not a causal estimate.
 
 ---
 
@@ -31,7 +31,7 @@ Five things a decision-maker needs in under a minute:
 
 ![Monthly revenue](outputs/01_monthly_revenue_trend.png)
 
-Revenue grew 9.0x from Jan 2017 (R$127K) to Nov 2017 (R$1.15M, +53.6% MoM). Growth flattened through 2018 at ~R$1M/month. The dataset has 22 months of delivered revenue (Oct 2016, Dec 2016, Jan–Aug 2017, Jan–Aug 2018); Sep/Oct 2018 orders did not reach delivered status before the cutoff.
+Revenue grew 9.0x from Jan 2017 (R$127K) to Nov 2017 (R$1.15M, +53.6% MoM). Growth flattened through 2018. The dataset has 22 months of delivered revenue (Oct 2016, Dec 2016, Jan–Aug 2017, Jan–Aug 2018).
 
 ---
 
@@ -39,7 +39,7 @@ Revenue grew 9.0x from Jan 2017 (R$127K) to Nov 2017 (R$1.15M, +53.6% MoM). Grow
 
 ![Revenue by category](outputs/02_revenue_by_category.png)
 
-Revenue is allocated to categories proportionally by item price + freight, avoiding the fan-out from joining items directly to payments. health\_beauty leads at 9.2%, followed by watches\_gifts (8.2%) and bed\_bath\_table (7.9%). Top 3 = 25.3% of total.
+Revenue is allocated to categories proportionally by item price + freight. health\_beauty leads at 9.2%, followed by watches\_gifts (8.2%) and bed\_bath\_table (7.9%). Top 3 = 25.3% of total. An earlier version overstated category totals by 28% due to a join fan-out bug.
 
 ---
 
@@ -47,7 +47,7 @@ Revenue is allocated to categories proportionally by item price + freight, avoid
 
 ![Revenue by state](outputs/03_revenue_by_state.png)
 
-SP (37.4%), RJ (13.3%), MG (11.8%). The 24 remaining states share 37.5%. Seller-gap analysis shows RJ and MG are under-supplied relative to their demand share despite being large markets.
+SP (37.4%), RJ (13.3%), MG (11.8%). The 24 remaining states share 37.5%.
 
 ---
 
@@ -55,17 +55,17 @@ SP (37.4%), RJ (13.3%), MG (11.8%). The 24 remaining states share 37.5%. Seller-
 
 ![Average order value](outputs/04_avg_order_value.png)
 
-Overall AOV R$159.86 across 96,477 delivered orders. Monthly AOV was stable between R$146 and R$176 (excluding Dec 2016 which had one order). Revenue growth came entirely from order volume.
+Overall AOV R$159.86 across 96,477 delivered orders. Excluding Dec 2016 (one order at R$19.62), monthly AOV ranged from R$146 (Jul 2017) to R$176 (Oct 2016). Revenue growth came from order volume, not higher spend per order.
 
 ---
 
 ### Retention
 
-**Repeat vs one-time buyers (distinct-day definition)**
+**30-day and 90-day follow-up restricted return rates**
 
-![Repeat buyers](outputs/05_repeat_vs_onettime_buyers.png)
+![Return rates](outputs/05_return_rates.png)
 
-2.1% of customers placed a second order on a different calendar day. 829 customers had a second order on the same day as their first (same-day split orders); including these gives the commonly cited 3.0% figure. Both are reported; the distinct-day rate is the more conservative and meaningful measure.
+The 30-day rate is 0.66% and the 90-day rate is 1.30%. Both are lower bounds because customers acquired late in 2018 have incomplete follow-up. The 2,015 all-time distinct-day repeaters (2.16% of 93,358 customers) are shown for reference.
 
 ---
 
@@ -73,15 +73,15 @@ Overall AOV R$159.86 across 96,477 delivered orders. Monthly AOV was stable betw
 
 ![Time to second order](outputs/06_time_to_second_order.png)
 
-Among 2,015 distinct-day repeat buyers: 30% return within 30 days, 15% within 31–60 days, and 20% between 91–180 days. The distribution is not monotonically decreasing — the 91–180 day bucket is larger than the 61–90 day bucket.
+Among 2,015 distinct-day repeat buyers: 30% return within 30 days. The distribution is not monotonically decreasing — the 91–180 day bucket (21%) is larger than the 61–90 day bucket (10%).
 
 ---
 
-**Repeat rate by state with 95% Wilson confidence intervals**
+**90-day return rate by state with 95% Wilson confidence intervals**
 
 ![Retention by state](outputs/07_retention_by_state.png)
 
-RO leads at 2.6% but its 95% CI is 1.2–5.6%, which overlaps the national rate of 2.2% (CI 2.1–2.3%). No state difference is statistically distinguishable from the national rate at the 95% level. State-level differences should be treated as directional, not significant.
+ES leads at 1.95% but its 95% CI is 1.4–2.8%, which overlaps the national 90-day rate of 1.30% (CI 1.2–1.4%). No state difference is statistically distinguishable from the national rate.
 
 ---
 
@@ -89,17 +89,17 @@ RO leads at 2.6% but its 95% CI is 1.2–5.6%, which overlaps the national rate 
 
 ![Cohort heatmap](outputs/08_cohort_retention_heatmap.png)
 
-Month age is calendar-month difference, not rolling 30 days. 2016-09 and 2016-12 (each size 1) are excluded from summary averages. Among 20 mature cohorts, average month-1 retention is 0.47%. The heatmap is scaled to 10% max so within-cohort variation is visible.
+23 cohorts total; 2 tiny (size=1, excluded from averages); 21 mature; 19 have a month-1 observation. Average month-1 retention across those 19 = **0.48%**. Month age is calendar-month difference, not rolling 30 days. 2016-10 has no month-1 observation. 2018-08 is dropped (month 0 only). Scale is 0–10% so within-cohort variation is visible.
 
 ---
 
 ### Anomalies
 
-**Daily revenue — Z-score spikes and rolling-median lows**
+**Daily revenue Z-score spikes and rolling-median lows (from 2017-01-05)**
 
 ![Daily revenue anomalies](outputs/09_daily_revenue_anomalies.png)
 
-Z-score method flags 13 spikes (all positive; the global lower threshold is −R$3,431 so drops cannot be flagged this way). Rolling 7-day median method flags 10 non-zero low days and 1 zero-revenue day. Nov 24 2017 (Black Friday) is the dominant spike at Z=10.5, R$175K vs R$25K daily mean.
+Analysis starts 2017-01-05 — 9 sparse pre-2017 days excluded to avoid inflating the standard deviation. From that date: 602 days, no zero-revenue days. 12 Z-score spikes (all positive; lower threshold is below zero). Rolling-median method flags 8 additional low-revenue days.
 
 ---
 
@@ -107,7 +107,7 @@ Z-score method flags 13 spikes (all positive; the global lower threshold is −R
 
 ![Payment outliers](outputs/10_payment_outliers.png)
 
-1,698 distinct orders exceed mean+3 stddev (R$816). Top outlier: R$13,664 in fixed\_telephony = 85.5x the mean order value. Previous versions reported 1,721 (order-category rows, not orders). Verify instalment plan completeness before treating as fraud.
+1,698 distinct orders exceed mean+3 stddev (R$816). Top outlier: R$13,664 = 85.5x the mean order value. An earlier version reported 1,721 (order-category rows, not orders).
 
 ---
 
@@ -115,7 +115,7 @@ Z-score method flags 13 spikes (all positive; the global lower threshold is −R
 
 ![Delivery outliers](outputs/11_delivery_outliers.png)
 
-1,614 orders exceeded mean+3 stddev (41 days) delivery time. Worst case: 209 days. 38 of the worst cases share a 2017-09-19 delivered date — likely a batch/data-entry event. Customer-state rates are highest in AL (9.6%), PA (9.2%), CE (6.6%).
+1,614 orders exceeded mean+3 stddev (41 days). Worst case: 209 days. 38 of these outliers share a 2017-09-19 delivery date (21 of the worst 50); 282 delivered orders in total were recorded on that date, suggesting a possible batch/data-entry event. Customer-state outlier rates are highest in AL (9.6%), PA (9.2%), CE (6.6%).
 
 ---
 
@@ -123,19 +123,18 @@ Z-score method flags 13 spikes (all positive; the global lower threshold is −R
 
 ![Delivery vs review](outputs/12_delivery_vs_review.png)
 
-Mean review score drops from 4.4 for orders delivered in ≤7 days to 2.3 for 31–45 days, then partially recovers at 60+ days (2.2). Pearson r = −0.33. This is an association across 95,811 order-review pairs; one review per order (average where >1 exists).
+Mean review score drops from 4.4 (≤7 days) to 2.3 (31–45 days), then partially recovers at 60+ days. Pearson r=−0.33 across 95,824 order-review pairs (one review per order, average where >1 exists). This is an association, not a causal estimate.
 
 ---
 
 ## Recommendations
 
-Each recommendation is an A/B-testable hypothesis, not a forecast.
+Two recommendations, each tied to a finding and an A/B-testable hypothesis.
 
-| # | Finding | Action | Success Metric (hypothesis) |
+| # | Finding | Action | Success metric (hypothesis) |
 |---|---------|--------|------------------------------|
-| 1 | 2.1% distinct-day repeat rate; 30% of repeaters return within 30 days | A/B test a 2-email sequence: day-7 review + reorder nudge, day-21 category discount based on purchase history | Distinct-day second-order rate rises from 2.1% toward 4% in treated cohort within 90 days |
-| 2 | SP/RJ/MG = 62.5% of revenue; BA, PE, RS are under-supplied (demand share > seller share; PR and SC are over-supplied) | Target seller acquisition in BA, PE, RS; track seller count and GMV monthly | Non-top-3 state revenue share grows from 37.5% toward 40% within 6 months |
-| 3 | 1,614 delivery outliers; outlier orders have mean review score 1.8 vs 4.2 for normal deliveries | Flag 158 sellers with median delivery >2x platform median; notify customers at day 15 if unshipped; track review score | Delivery outlier rate drops from 1.7% toward 1.0% within 2 quarters; monitor flagged-seller review scores |
+| 1 | 30-day return rate 0.66% (577 of 86,909); 90-day rate 1.30%. Lower bounds due to late-2018 censoring. | A/B test a 2-email sequence: day-7 review request + reorder nudge, day-21 category discount based on purchase history (no browsing data available) | 30-day return rate rises from 0.66% toward 1.5% in the treated cohort within 90 days. Confirm with an A/B test before scaling. Track 90-day rate as the secondary metric. |
+| 2 | 1,614 delivery outliers (1.7%); on-time mean review 4.3 vs late 2.6 (Pearson r=−0.33, association not causation); AL, PA, CE have the highest customer-state outlier rates | Flag 158 sellers with median delivery >2x platform median (covering 624 orders); notify customers at day 15 if unshipped; track mean review score for flagged sellers | Delivery outlier rate drops from 1.7% toward 1.0% within 2 quarters. Validate with a pilot before platform-wide demotion policy. |
 
 ---
 
@@ -143,19 +142,20 @@ Each recommendation is an A/B-testable hypothesis, not a forecast.
 
 | Metric | Definition | Source |
 |--------|-----------|--------|
-| **Monthly Revenue** | `SUM(payment_value)` for orders with `order_status = 'delivered'` and `payment_value > 0`, grouped by `STRFTIME('%Y-%m', order_purchase_timestamp)` | `sql/02_revenue.sql` — `rev_monthly` |
+| **Monthly Revenue** | `SUM(payment_value)` for delivered orders with `payment_value > 0`, grouped by calendar month | `sql/02_revenue.sql` — `rev_monthly` |
 | **Revenue Growth Ratio** | `nov_2017_revenue / jan_2017_revenue` = 9.04x | `sql/02_revenue.sql` — `rev_growth_ratio` |
 | **Allocated Category Revenue** | Each order's total payment is distributed across its items proportionally by `(price + freight_value) / order_item_total`. Avoids the items × payments fan-out that inflated totals by 28% in earlier versions. | `sql/02_revenue.sql` — `rev_by_category` |
-| **Overall AOV** | `SUM(payment_value) / COUNT(DISTINCT order_id)` across all delivered orders with `payment_value > 0`. Payment rows summed per order first. = R$159.86 | `sql/02_revenue.sql` — `rev_overall_aov` |
-| **Distinct-day Repeat Rate** | `COUNT(customer_unique_id WHERE distinct_purchase_days > 1) / COUNT(customer_unique_id) × 100`. Same-day orders (829 cases) count as one purchase event. = 2.1% | `sql/03_retention.sql` — `ret_repeat_rate` |
-| **All-orders Repeat Rate** | Same as above but counting any second `order_id`, including same-day split orders. = 3.0% (2,801 of 93,214). Reported for reference in the eda.py output. | `sql/03_retention.sql` — `ret_repeat_rate` (comment) |
-| **Time to Second Order** | `JULIANDAY(second_distinct_day) - JULIANDAY(first_distinct_day)` in integer days. Same-day orders excluded. | `sql/03_retention.sql` — `ret_time_to_second` |
-| **Cohort Retention %** | For customers whose first delivered order falls in month M, the % who placed another delivered order in month M+N (calendar-month difference, not rolling 30 days). Computed as `active_customers / cohort_size × 100`. Tiny cohorts (size < 50) excluded from averages. | `sql/04_cohort.sql` — `cohort_activity` + `cohort_sizes` |
-| **Daily Revenue Z-score** | `(daily_revenue - global_mean) / global_stddev` where `global_stddev = SQRT(AVG(x²) - AVG(x)²)` on non-zero revenue days. Lower threshold is negative (mean - 2sd = -R$3,431) so the Z-score method cannot flag revenue drops. | `sql/05_anomalies.sql` — `anom_daily_revenue` |
-| **Rolling Median Ratio** | `daily_revenue / 7-day centred rolling median`. Flags days with ratio < 0.5 (low) or > 2.0 (high). Computed in Python on the SQL daily revenue output. Includes zero-revenue days. | `notebooks/eda.py` — `run_anomalies()` |
-| **Payment Outlier** | Distinct order whose `SUM(payment_value)` exceeds `mean + 3 × stddev`. Returns 1,698 distinct orders (not 1,721 order-category rows). | `sql/05_anomalies.sql` — `anom_payment_outliers` |
-| **Delivery Outlier** | Order whose `JULIANDAY(delivered) - JULIANDAY(purchased)` exceeds `mean + 3 × stddev` across delivered orders with non-null delivery dates. | `sql/05_anomalies.sql` — `anom_delivery_outliers` |
-| **Seller Gap** | `demand_share_pct - seller_share_pct` by state. Negative = under-supplied (more demand than sellers). | `sql/06_seller_gap.sql` — `seller_gap` |
+| **Overall AOV** | `SUM(payment_value) / COUNT(DISTINCT order_id)` = R$159.86 across 96,477 delivered orders | `sql/02_revenue.sql` — `rev_overall_aov` |
+| **30-day Return Rate** | Customers whose first delivered order is on or before 2018-07-30 (at least 30 days of follow-up) who placed a second delivered order on a later calendar day within 30 days. = 0.66% (577 / 86,909) | `sql/03_retention.sql` — `ret_return_rates` |
+| **90-day Return Rate** | Same logic, 90-day window, denominator cutoff 2018-05-31. = 1.30% (978 / 75,387) | `sql/03_retention.sql` — `ret_return_rates` |
+| **Distinct-day Repeat Rate** | Customers with delivered orders on more than one calendar day / total delivered customers. = 2.16% (2,015 / 93,358). Same-day split orders (829 cases) count as one event. | `sql/03_retention.sql` — `ret_return_rates` |
+| **Cohort Retention %** | `active_customers / cohort_size × 100` per cohort per calendar-month age. Computed in SQL. Tiny cohorts (size < 50) excluded from averages. Month age is calendar-month difference, not rolling 30 days. | `sql/04_cohort.sql` — `cohort_retention` |
+| **Daily Revenue Z-score** | `(daily_revenue − mean) / stddev` on delivered revenue days from 2017-01-05 onward (602 days, no gaps). Lower threshold is negative so drops cannot be Z-score flagged. | `sql/05_anomalies.sql` — `anom_daily_revenue` |
+| **Rolling Median Ratio** | `daily_revenue / 7-day centred rolling median`. Computed in Python on the SQL daily revenue output. Flags days with ratio < 0.5. | `notebooks/eda.py` — `run_anomalies()` |
+| **Payment Outlier** | Distinct order whose `SUM(payment_value)` exceeds mean + 3 × stddev. 1,698 distinct orders. | `sql/05_anomalies.sql` — `anom_payment_outliers` |
+| **Delivery Outlier** | Order whose delivery days exceed mean + 3 × stddev. 1,614 orders. | `sql/05_anomalies.sql` — `anom_delivery_outliers` |
+| **Pearson r (delivery vs review)** | Computed in SQL from order-level delivery days and mean review score (one review per order). = −0.334, n=95,824 pairs. | `sql/05_anomalies.sql` — `anom_review_stats` |
+| **Seller Gap** | `demand_share_pct − seller_share_pct` by state; negative means under-supplied. | `sql/06_seller_gap.sql` — `seller_gap` |
 
 ---
 
@@ -163,15 +163,16 @@ Each recommendation is an A/B-testable hypothesis, not a forecast.
 
 | Finding | Limitation | Impact |
 |---------|-----------|--------|
-| 2.1% distinct-day repeat rate | Dataset ends Oct 2018. Customers acquired mid-2018 have had less time to return. The 2.1% is a lower bound. | Cohort analysis shows the effect: 2018 cohorts have fewer follow-up months available. |
-| Revenue plateaued in 2018 | Delivered data ends Aug 2018. We cannot distinguish between market saturation and dataset truncation. | Do not interpret the 2018 plateau as evidence of saturation without external market data. |
-| Geographic concentration | Customer state is known; seller state also exists (sellers table). Revenue concentration may partly reflect SP-based sellers shipping nationally. | The seller-gap recommendation is based on demand vs seller share, not on seller shipment origin. |
-| Same-day split orders | 829 customers have a second order on the same calendar day, seconds or minutes after the first. These look like split carts or duplicate submissions, not genuine repeat purchases. | The 3.0% all-orders figure includes these; the 2.1% distinct-day figure excludes them. Both are reported. |
-| Cohort month indexing | Month age is calendar-month difference (e.g., Feb → Mar = month 1 regardless of day). A customer who orders on Feb 28 and returns on Mar 1 appears in month 1 (1 day later). 36% of month-1 returns occur >30 days after first order. | Cohort retention % is not equivalent to "returned within 30 days." The chart label says "calendar months." |
-| Delivery outlier 2017-09-19 | 38 of the worst delivery cases share a single delivery date, suggesting a possible batch/data-entry event. | The 1,614 outlier count may overstate the number of genuinely late shipments. |
-| Review score association | Pearson r = −0.33 between delivery days and review score. This is an association; we cannot rule out confounders (product category, seller quality, customer expectations). | The finding supports delivery SLA as a metric to track but does not establish causation. |
-| No browsing, cost, or fraud data | No clickstream data exists (so "previously browsed category" is not actionable), no cost/margin data (so ROI cannot be estimated), no fraud labels (so fraud cannot be confirmed from order size alone). | Recommendation 1 uses purchase history only. Recommendation targets are hypotheses, not forecasts. |
-| Product category nulls | 610 products (1.85%) have no category name; 13 products have category names missing from the translation table. Both appear as `uncategorised`. | Category share percentages are estimates. The uncategorised bucket is not shown in the top-15 chart. |
+| 0.66% / 1.30% return rates | Customers acquired after Jul/May 2018 are excluded from 30d/90d denominators. These are lower bounds, not equilibrium figures. | Cohort data shows later cohorts have fewer follow-up months. The true long-run rate is higher. |
+| Revenue growth 2018 | Delivered data ends Aug 2018. We cannot distinguish market dynamics from dataset truncation. | Do not interpret the 2018 plateau without external data. |
+| Geographic concentration | Customer state is known; seller state also exists. Revenue concentration may partly reflect SP-based sellers shipping nationally. | Use `06_seller_gap.sql` for a demand-vs-supply view by state. |
+| Same-day split orders | 829 customers have a second order on the same calendar day, seconds or minutes after the first. These are likely split carts, not genuine repeat purchases. | The 2.16% distinct-day rate excludes them. The all-orders figure (2,801 / 93,358 = 3.0%) includes them and is reported once for reference. |
+| Cohort month indexing | Month age is calendar-month difference. A customer who orders on Feb 28 and returns on Mar 1 appears in month 1. 2016-10 has no month-1 observation. | Cohort retention % is not equivalent to "returned within 30 days." Charts label this explicitly. |
+| Delivery batch event | 38 outliers share 2017-09-19 as delivery date (21 of the worst 50); 282 delivered orders total on that date. | The 1,614 outlier count may overstate genuine late shipments. |
+| Review score association | Pearson r=−0.33 between delivery days and review score. Confounders (product category, seller quality) cannot be ruled out. | Do not treat this as a causal estimate. |
+| No browsing, cost, or fraud data | No clickstream data exists; personalisation in Rec 1 is limited to past purchases. No cost/margin data for ROI estimation. No fraud labels. | Recommendation targets are hypotheses requiring A/B tests, not forecasts. |
+| Product category nulls | 610 products (1.85%) have no category name; 13 products have category names missing from the translation table. Both appear as `uncategorised`. | Category share percentages are estimates. |
+| Review grain | 99,224 review rows; 814 duplicate `review_id`; 547 orders have more than one review row. Order-level mean is used in delivery-review analysis. | Audit check `5e` flags duplicate `review_id`. Multi-review orders are documented in the SQL comment. |
 
 ---
 
@@ -205,7 +206,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Tested on Python 3.14.8. The pinned packages in `requirements.txt` resolve cleanly on this version.
+Tested on Python 3.14.8.
 
 ### 3. Build the SQLite database
 
@@ -213,7 +214,7 @@ Tested on Python 3.14.8. The pinned packages in `requirements.txt` resolve clean
 python notebooks/load_data.py
 ```
 
-Reads all 9 CSVs and writes `olist.db` to the project root. Prints row counts for each table.
+Reads all 9 CSVs and writes `olist.db`. Verifies exact row counts against the Kaggle dataset — exits with an error if any table mismatches.
 
 ### 4. Run the full analysis
 
@@ -221,7 +222,7 @@ Reads all 9 CSVs and writes `olist.db` to the project root. Prints row counts fo
 python notebooks/eda.py
 ```
 
-Runs all SQL queries, prints section-by-section findings, and saves 12 charts to `outputs/`. Runtime: under 2 minutes on a standard laptop.
+Runs all SQL queries, prints findings, and saves 12 charts to `outputs/`. Runtime: under 2 minutes.
 
 The SQLite database (`olist.db`) and raw CSVs are excluded from version control via `.gitignore`.
 
@@ -233,36 +234,23 @@ The SQLite database (`olist.db`) and raw CSVs are excluded from version control 
 ├── data/
 │   └── archive/              # raw CSVs from Kaggle (not committed)
 ├── sql/
-│   ├── 01_audit.sql          # row counts, nulls, duplicate PKs, broken FKs,
-│   │                         # value sanity, payment reconciliation
-│   ├── 02_revenue.sql        # monthly trend, growth ratio, category revenue
-│   │                         # (fan-out-safe allocation), state revenue, AOV
-│   ├── 03_retention.sql      # distinct-day repeat rate, time-to-second-order,
-│   │                         # retention by state
-│   ├── 04_cohort.sql         # cohort retention table with tiny-cohort flag
-│   ├── 05_anomalies.sql      # daily revenue Z-score, payment outliers
-│   │                         # (1 row/order), delivery outliers,
-│   │                         # delivery vs review score
+│   ├── 01_audit.sql          # row counts, nulls, duplicate PKs, broken FKs
+│   ├── 02_revenue.sql        # monthly trend, growth ratio, category allocation,
+│   │                         # state revenue, AOV
+│   ├── 03_retention.sql      # 30d/90d follow-up restricted return rates,
+│   │                         # time-to-second-order, retention by state
+│   ├── 04_cohort.sql         # cohort sizes, activity, retention % (in SQL)
+│   ├── 05_anomalies.sql      # daily Z-score (from 2017-01-05), payment outliers,
+│   │                         # delivery outliers, review association, Pearson r
 │   └── 06_seller_gap.sql     # demand vs seller share by state
 ├── notebooks/
-│   ├── load_data.py          # loads CSVs -> olist.db, validates row counts
+│   ├── load_data.py          # loads CSVs -> olist.db; verifies exact row counts
 │   └── eda.py                # runs all SQL, produces and saves 12 charts
 ├── outputs/                  # saved chart images (committed)
-│   ├── 01_monthly_revenue_trend.png
-│   ├── 02_revenue_by_category.png
-│   ├── 03_revenue_by_state.png
-│   ├── 04_avg_order_value.png
-│   ├── 05_repeat_vs_onettime_buyers.png
-│   ├── 06_time_to_second_order.png
-│   ├── 07_retention_by_state.png
-│   ├── 08_cohort_retention_heatmap.png
-│   ├── 09_daily_revenue_anomalies.png
-│   ├── 10_payment_outliers.png
-│   ├── 11_delivery_outliers.png
-│   └── 12_delivery_vs_review.png
-├── .sqlfluff                 # sqlfluff config: dialect=ansi, line-length=88
-├── ruff.toml                 # ruff config: line-length=88
+├── .sqlfluff                 # dialect=ansi, line-length=88
+├── ruff.toml                 # line-length=88
 ├── requirements.txt          # pinned versions
+├── FIXES.md                  # audit fix log
 └── README.md
 ```
 
