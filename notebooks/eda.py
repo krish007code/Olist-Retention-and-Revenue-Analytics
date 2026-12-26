@@ -178,12 +178,204 @@ def run_audit() -> None:
 
 
 # ===========================================================================
-# SECTION 2 — REVENUE   (Phase 2 — placeholder)
+# SECTION 2 — REVENUE
+# Four charts, each fed directly by a named SQL block.
+# No metric is recalculated here.
 # ===========================================================================
 
 
 def run_revenue() -> None:
-    """Revenue trends and drivers — populated in Phase 2."""
+    """Run revenue queries and save four charts to outputs/."""
+    print("=" * 60)
+    print("SECTION 2: REVENUE")
+    print("=" * 60)
+
+    sql_file = "02_revenue.sql"
+
+    # ------------------------------------------------------------------
+    # Chart 1: Monthly revenue trend with MoM growth rate overlay
+    # SQL block: rev_monthly
+    # ------------------------------------------------------------------
+    print("\n[rev_monthly] Monthly revenue trend")
+    df_monthly = run_query(sql_file, "rev_monthly")
+    print(df_monthly.to_string(index=False))
+
+    fig, ax1 = plt.subplots(figsize=(14, 5))
+
+    ax1.bar(
+        df_monthly["order_month"],
+        df_monthly["monthly_revenue"],
+        color="steelblue",
+        alpha=0.8,
+        label="Monthly revenue (R$)",
+    )
+    ax1.set_xlabel("Month")
+    ax1.set_ylabel("Revenue (R$)", color="steelblue")
+    ax1.tick_params(axis="x", rotation=45)
+    ax1.tick_params(axis="y", labelcolor="steelblue")
+
+    ax2 = ax1.twinx()
+    ax2.plot(
+        df_monthly["order_month"],
+        df_monthly["mom_growth_pct"],
+        color="tomato",
+        marker="o",
+        markersize=4,
+        linewidth=1.5,
+        label="MoM growth %",
+    )
+    ax2.axhline(0, color="tomato", linewidth=0.8, linestyle="--", alpha=0.5)
+    ax2.set_ylabel("MoM growth (%)", color="tomato")
+    ax2.tick_params(axis="y", labelcolor="tomato")
+
+    fig.suptitle(
+        "Monthly Revenue (R$) and Month-over-Month Growth Rate",
+        fontsize=13,
+        fontweight="bold",
+    )
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left", fontsize=9)
+    fig.tight_layout()
+    save_fig(fig, "01_monthly_revenue_trend.png")
+
+    # Key finding
+    peak = df_monthly.loc[df_monthly["monthly_revenue"].idxmax(), "order_month"]
+    peak_rev = df_monthly["monthly_revenue"].max()
+    print(
+        f"  Finding: Peak revenue was R${peak_rev:,.0f} in {peak}. "
+        "Revenue grew steadily through 2017 before a sharp dip in late 2018 "
+        "(dataset truncated at Oct 2018)."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 2: Top 15 categories by total revenue (horizontal bar)
+    # SQL block: rev_by_category
+    # ------------------------------------------------------------------
+    print("\n[rev_by_category] Revenue by product category")
+    df_cat = run_query(sql_file, "rev_by_category")
+    print(df_cat.head(15).to_string(index=False))
+
+    top15 = df_cat.head(15).iloc[::-1]  # reverse for horizontal bar readability
+
+    fig, ax = plt.subplots(figsize=(10, 7))
+    bars = ax.barh(
+        top15["category_en"],
+        top15["total_revenue"],
+        color="steelblue",
+        alpha=0.85,
+    )
+    ax.bar_label(
+        bars,
+        labels=[f"R${v:,.0f}" for v in top15["total_revenue"]],
+        padding=4,
+        fontsize=8,
+    )
+    ax.set_xlabel("Total Revenue (R$)")
+    ax.set_title(
+        "Top 15 Product Categories by Revenue (Delivered Orders)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    save_fig(fig, "02_revenue_by_category.png")
+
+    top1 = df_cat.iloc[0]
+    top3_share = df_cat.head(3)["revenue_share_pct"].sum()
+    print(
+        f"  Finding: '{top1['category_en']}' is the top category at "
+        f"R${top1['total_revenue']:,.0f} ({top1['revenue_share_pct']}% of total). "
+        f"Top 3 categories account for {top3_share:.1f}% of all revenue."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 3: Revenue by customer state (top 10, horizontal bar)
+    # SQL block: rev_by_state
+    # ------------------------------------------------------------------
+    print("\n[rev_by_state] Revenue by customer state")
+    df_state = run_query(sql_file, "rev_by_state")
+    print(df_state.head(10).to_string(index=False))
+
+    top10_states = df_state.head(10).iloc[::-1]
+
+    fig, ax = plt.subplots(figsize=(9, 6))
+    bars = ax.barh(
+        top10_states["customer_state"],
+        top10_states["total_revenue"],
+        color="mediumseagreen",
+        alpha=0.85,
+    )
+    ax.bar_label(
+        bars,
+        labels=[f"{v:.1f}%" for v in top10_states["revenue_share_pct"]],
+        padding=4,
+        fontsize=8,
+    )
+    ax.set_xlabel("Total Revenue (R$)")
+    ax.set_title(
+        "Top 10 States by Revenue — Share of Total (Delivered Orders)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    fig.tight_layout()
+    save_fig(fig, "03_revenue_by_state.png")
+
+    top_state = df_state.iloc[0]
+    top3_state_share = df_state.head(3)["revenue_share_pct"].sum()
+    print(
+        f"  Finding: {top_state['customer_state']} leads with "
+        f"R${top_state['total_revenue']:,.0f} ({top_state['revenue_share_pct']}%). "
+        f"Top 3 states drive {top3_state_share:.1f}% of all revenue — "
+        "strong geographic concentration."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 4: Average order value over time (line chart)
+    # SQL block: rev_aov
+    # ------------------------------------------------------------------
+    print("\n[rev_aov] Average order value over time")
+    df_aov = run_query(sql_file, "rev_aov")
+    print(df_aov.to_string(index=False))
+
+    fig, ax = plt.subplots(figsize=(14, 4))
+    ax.plot(
+        df_aov["order_month"],
+        df_aov["avg_order_value"],
+        color="darkorange",
+        marker="o",
+        markersize=4,
+        linewidth=2,
+        label="AOV (R$)",
+    )
+    overall_aov = df_aov["avg_order_value"].mean()
+    ax.axhline(
+        overall_aov,
+        color="grey",
+        linewidth=1,
+        linestyle="--",
+        label=f"Overall mean AOV: R${overall_aov:.0f}",
+    )
+    ax.set_xlabel("Month")
+    ax.set_ylabel("Average Order Value (R$)")
+    ax.set_title(
+        "Average Order Value per Month (Delivered Orders)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax.tick_params(axis="x", rotation=45)
+    ax.legend(fontsize=9)
+    fig.tight_layout()
+    save_fig(fig, "04_avg_order_value.png")
+
+    aov_min = df_aov.loc[df_aov["avg_order_value"].idxmin()]
+    aov_max = df_aov.loc[df_aov["avg_order_value"].idxmax()]
+    print(
+        f"  Finding: AOV ranged from R${aov_min['avg_order_value']:.0f} "
+        f"({aov_min['order_month']}) to R${aov_max['avg_order_value']:.0f} "
+        f"({aov_max['order_month']}), with an overall mean of R${overall_aov:.0f}."
+    )
+
+    print("\nRevenue section complete. Proceed to Section 3 — Retention.\n")
 
 
 # ===========================================================================
