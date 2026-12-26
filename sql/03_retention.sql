@@ -8,7 +8,7 @@
 --           across multiple orders.  All repeat-buyer logic
 --           must join through customers to get unique_id.
 -- Filters : Only 'delivered' orders (audit confirmed 97.0%)
--- Uses    : CTEs, ROW_NUMBER(), LEAD(), JULIANDAY(), JOINs
+-- Uses    : CTEs, ROW_NUMBER(), JULIANDAY(), JOINs
 -- Dialect : ANSI SQL (SQLite)
 -- =============================================================
 
@@ -46,9 +46,12 @@ FROM customer_order_counts;
 
 
 -- -------------------------------------------------------------
--- SECTION 2: TIME TO SECOND ORDER
+-- SECTION 2: TIME TO SECOND ORDER — PER CUSTOMER
 -- Definition: days between first and second delivered order
 --             for customers who made at least two purchases.
+-- Shared base: ranked_orders → first_and_second → days_calc
+-- Both this query and ret_time_buckets use the same logic;
+-- each embeds it once so each block is independently runnable.
 -- -------------------------------------------------------------
 
 -- [ret_time_to_second] Days between first and second order
@@ -94,8 +97,11 @@ ORDER BY days_to_second_order;
 
 
 -- -------------------------------------------------------------
--- SECTION 3: TIME-TO-SECOND-ORDER SUMMARY STATS
--- Provides percentile buckets for the distribution chart.
+-- SECTION 3: TIME-TO-SECOND-ORDER BUCKET DISTRIBUTION
+-- Buckets the per-customer days into 30-day windows.
+-- Extends the same ranked_orders/first_and_second base with
+-- days_calc and bucketed CTEs rather than repeating the logic
+-- in a separate query.
 -- -------------------------------------------------------------
 
 -- [ret_time_buckets] Days-to-second-order in 30-day buckets
