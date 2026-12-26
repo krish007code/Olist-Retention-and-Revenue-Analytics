@@ -617,12 +617,204 @@ def run_cohort() -> None:
 
 
 # ===========================================================================
-# SECTION 5 — ANOMALIES  (Phase 4 — placeholder)
+# ===========================================================================
+# SECTION 5 — ANOMALIES
+# Three charts + one printed interpretation table.
+# SQL flags every anomaly; Python visualises and labels them.
 # ===========================================================================
 
 
 def run_anomalies() -> None:
-    """Anomaly detection and interpretation — populated in Phase 4."""
+    """Run anomaly queries and save three charts to outputs/."""
+    print("=" * 60)
+    print("SECTION 5: ANOMALY DETECTION")
+    print("=" * 60)
+
+    sql_file = "05_anomalies.sql"
+
+    # ------------------------------------------------------------------
+    # Chart 9: Daily revenue timeline with anomaly flags
+    # SQL block : anom_daily_revenue
+    # Anomalies : ABS(z_score) > 2.0, defined in SQL
+    # ------------------------------------------------------------------
+    print("\n[anom_daily_revenue] Daily revenue Z-score timeline")
+    df_daily = run_query(sql_file, "anom_daily_revenue")
+    df_daily["order_day"] = pd.to_datetime(df_daily["order_day"])
+    anomalies = df_daily[df_daily["is_anomaly"] == 1]
+    normal = df_daily[df_daily["is_anomaly"] == 0]
+
+    print(f"  {len(anomalies)} anomalous days flagged out of {len(df_daily)} total")
+    print(
+        anomalies[["order_day", "daily_revenue", "z_score", "likely_cause"]].to_string(
+            index=False
+        )
+    )
+
+    fig, ax = plt.subplots(figsize=(16, 5))
+    ax.plot(
+        normal["order_day"],
+        normal["daily_revenue"],
+        color="steelblue",
+        linewidth=0.8,
+        alpha=0.7,
+        label="Normal day",
+    )
+    ax.scatter(
+        anomalies["order_day"],
+        anomalies["daily_revenue"],
+        color="tomato",
+        zorder=5,
+        s=50,
+        label=f"Anomaly (|Z|>2): {len(anomalies)} days",
+    )
+    ax.axhline(
+        df_daily["mean_daily_rev"].iloc[0],
+        color="grey",
+        linewidth=1,
+        linestyle="--",
+        alpha=0.6,
+        label=f"Mean: R${df_daily['mean_daily_rev'].iloc[0]:,.0f}",
+    )
+    ax.set_xlabel("Date")
+    ax.set_ylabel("Daily Revenue (R$)")
+    ax.set_title(
+        "Daily Revenue Timeline — Anomalies Flagged (|Z-score| > 2.0)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax.legend(fontsize=9)
+    fig.tight_layout()
+    save_fig(fig, "09_daily_revenue_anomalies.png")
+
+    high_days = anomalies[anomalies["z_score"] > 0]
+    low_days = anomalies[anomalies["z_score"] < 0]
+    print(
+        f"  Finding: {len(high_days)} high-revenue anomalies "
+        f"(spikes) and {len(low_days)} low-revenue anomalies (drops). "
+        "November spikes align with Black Friday; investigate low days "
+        "for potential platform outages."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 10: Order-level payment outliers scatter
+    # SQL block : anom_payment_outliers
+    # Outliers  : order_total > mean + 3*stddev, defined in SQL
+    # ------------------------------------------------------------------
+    print("\n[anom_payment_outliers] High-value order outliers")
+    df_pay = run_query(sql_file, "anom_payment_outliers")
+    df_pay["order_purchase_timestamp"] = pd.to_datetime(
+        df_pay["order_purchase_timestamp"]
+    )
+    print(f"  {len(df_pay)} orders flagged as payment outliers (Z > 3)")
+    print(
+        df_pay[["order_id", "order_total", "z_score", "top_category", "likely_cause"]]
+        .head(20)
+        .to_string(index=False)
+    )
+
+    fig, ax = plt.subplots(figsize=(14, 5))
+    ax.scatter(
+        df_pay["order_purchase_timestamp"],
+        df_pay["order_total"],
+        c=df_pay["z_score"],
+        cmap="YlOrRd",
+        s=60,
+        alpha=0.8,
+        edgecolors="grey",
+        linewidths=0.4,
+    )
+    threshold = float(df_pay["mean_order_val"].iloc[0]) + 3.0 * float(
+        df_pay["stddev_order_val"].iloc[0]
+    )
+    ax.axhline(
+        threshold,
+        color="tomato",
+        linestyle="--",
+        linewidth=1,
+        label=f"Threshold (mean+3 stddev): R${threshold:,.0f}",
+    )
+    ax.set_xlabel("Order date")
+    ax.set_ylabel("Order total (R$)")
+    ax.set_title(
+        f"Payment Outliers — {len(df_pay)} Orders Above Mean + 3 stddev",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax.legend(fontsize=9)
+    fig.tight_layout()
+    save_fig(fig, "10_payment_outliers.png")
+
+    top_cat = (
+        df_pay.groupby("top_category")["order_total"]
+        .count()
+        .sort_values(ascending=False)
+        .index[0]
+    )
+    print(
+        f"  Finding: {len(df_pay)} orders exceed mean+3 stddev. "
+        f"Most common category among outliers: '{top_cat}'. "
+        "High-value orders warrant fraud review and instalment verification."
+    )
+
+    # ------------------------------------------------------------------
+    # Chart 11: Delivery time outlier distribution
+    # SQL block : anom_delivery_outliers
+    # Outliers  : delivery_days > mean + 3*stddev, defined in SQL
+    # ------------------------------------------------------------------
+    print("\n[anom_delivery_outliers] Long delivery time outliers")
+    df_del = run_query(sql_file, "anom_delivery_outliers")
+    print(f"  {len(df_del)} orders flagged for unusually long delivery")
+    print(
+        df_del[["order_id", "delivery_days", "z_score", "likely_cause"]]
+        .head(15)
+        .to_string(index=False)
+    )
+
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.hist(
+        df_del["delivery_days"].to_numpy(),
+        bins=30,
+        color="darkorange",
+        alpha=0.8,
+        edgecolor="white",
+    )
+    mean_days = float(df_del["mean_delivery_days"].iloc[0])
+    stddev_days = float(df_del["stddev_delivery_days"].iloc[0])
+    ax.axvline(
+        mean_days + 3 * stddev_days,
+        color="tomato",
+        linestyle="--",
+        linewidth=1.5,
+        label=f"Threshold (mean+3 stddev): {mean_days + 3 * stddev_days:.0f} days",
+    )
+    ax.set_xlabel("Delivery days")
+    ax.set_ylabel("Number of orders")
+    ax.set_title(
+        f"Delivery Time Outliers — {len(df_del)} Orders (> mean+3 stddev)",
+        fontsize=12,
+        fontweight="bold",
+    )
+    ax.legend(fontsize=9)
+    fig.tight_layout()
+    save_fig(fig, "11_delivery_outliers.png")
+
+    max_days = int(df_del["delivery_days"].max())
+    print(
+        f"  Finding: {len(df_del)} orders took longer than mean+3 stddev to deliver. "
+        f"Worst case: {max_days} days. "
+        "Likely causes: remote regions, carrier failures, or seller delays. "
+        "Cross-reference with seller state to identify geographic clusters."
+    )
+
+    # ------------------------------------------------------------------
+    # Anomaly summary table (printed, not charted)
+    # SQL block : anom_summary
+    # ------------------------------------------------------------------
+    print("\n[anom_summary] Anomaly counts by type")
+    df_summary = run_query(sql_file, "anom_summary")
+    print(df_summary.to_string(index=False))
+
+    print("\nAnomaly section complete. Proceed to Section 6 — Recommendations.\n")
 
 
 # ===========================================================================
