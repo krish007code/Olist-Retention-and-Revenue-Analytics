@@ -1,38 +1,6 @@
--- =============================================================
--- 04_cohort.sql
--- Purpose : Cohort retention table
--- Covers  : First-purchase-month cohorts, cohort sizes,
---           retention % at calendar-month ages 0 through 12
--- Definition: cohort_month = calendar month of a customer's
---             first ever delivered order.
---             month_age = calendar months between cohort_month
---             and the month of a subsequent delivered order
---             (NOT rolling 30 days; a customer returning on
---             day 58 may appear in month_age=1 or 2 depending
---             on which calendar month they fall in).
---             retention_pct = active_customers / cohort_size * 100
---             computed in SQL (cohort_retention block below).
--- Exclusions: Cohorts with size < 50 are flagged as tiny and
---             excluded from summary averages.
---             2016-09 (size=1) and 2016-12 (size=1) are tiny.
---             2016-10 has no month-1 observation (no customer
---             returned in Nov 2016).
---             2018-08 has only month 0 (dropped from heatmap).
--- Key     : Uses customer_unique_id.
---           Month arithmetic uses SUBSTR on YYYY-MM strings
---           because SQLite STRFTIME('%Y','YYYY-MM') returns NULL.
--- Filters : Only 'delivered' orders.  Caps at month_age <= 12.
--- Uses    : CTEs, STRFTIME(), SUBSTR(), GROUP BY
--- Dialect : ANSI SQL (SQLite)
--- =============================================================
-
-
--- -------------------------------------------------------------
--- SECTION 1: COHORT SIZES
--- Number of unique customers per first-purchase month.
--- tiny_cohort_flag = 1 when size < 50 (exclude from averages).
--- This CTE is referenced by other sections.
--- -------------------------------------------------------------
+-- 08_cohort_retention.sql
+-- Monthly cohort sizes, activity, and retention % (calendar-month age 0..12).
+-- Cohorts with size < 50 are flagged as tiny (tiny_cohort_flag = 1).
 
 -- [cohort_sizes] Unique customers and tiny flag per cohort month
 WITH first_orders AS (
@@ -60,14 +28,7 @@ FROM first_orders
 GROUP BY cohort_month
 ORDER BY cohort_month;
 
-
--- -------------------------------------------------------------
--- SECTION 2: COHORT ACTIVITY
--- Each row = one unique customer + their cohort month +
--- every subsequent month they placed a delivered order.
--- -------------------------------------------------------------
-
--- [cohort_activity] Raw cohort activity per customer per month
+-- [cohort_activity] Active delivered customers per cohort and calendar-month age
 WITH first_orders AS (
     SELECT
         c.customer_unique_id,
@@ -121,16 +82,6 @@ FROM cohort_joined
 WHERE month_age <= 12
 GROUP BY cohort_month, month_age
 ORDER BY cohort_month, month_age;
-
-
--- -------------------------------------------------------------
--- SECTION 3: COHORT RETENTION PERCENT
--- retention_pct = active_customers / cohort_size * 100
--- Computed in SQL so Python does not recalculate.
--- Only cohorts with tiny_cohort_flag = 0 are included in the
--- avg_month1_retention summary (computed in Python from this
--- output).
--- -------------------------------------------------------------
 
 -- [cohort_retention] Retention % per cohort per month age
 WITH first_orders AS (
