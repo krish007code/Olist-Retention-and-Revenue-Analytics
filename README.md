@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="img/banner.png" alt="Olist Retention & Revenue Analytics — Business Intelligence & SQL Analytics Pipeline" width="100%">
+</p>
+
 # Olist Retention & Revenue Analytics
 
 > End-to-end Business Intelligence pipeline on the Brazilian E-Commerce (Olist) dataset.
