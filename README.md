@@ -4,9 +4,13 @@
 
 # Olist Retention & Revenue Analytics
 
+[![DBERT Fellow](https://img.shields.io/badge/DBERT-Technical%20Fellow-blue?style=for-the-badge)](https://dbert.in/verify)
+[![Credential ID](https://img.shields.io/badge/Credential-DBERT--FELLOW--2026-success?style=for-the-badge)](https://dbert.in/verify)
+[![Turnitin Verified](https://img.shields.io/badge/Similarity-Under%2010%25-orange?style=for-the-badge)](https://dbert.in/verify)
+
 > End-to-end Business Intelligence pipeline on the Brazilian E-Commerce (Olist) dataset.
 
-**Internship Project** — completed as part of a data analytics internship under the mentorship of **Mr. Abhinav Sharma**, Founder & Executive Director, DBERT / DBERT Technical Council. Issued on behalf of the DBERT Council.
+**Internship Project** — completed as part of the **DBERT Technical Incubation Fellowship** (`DBERT-FELLOW-2026`) under the mentorship of **Mr. Abhinav Sharma**, Founder & Executive Director, DBERT / DBERT Technical Council. Issued on behalf of the DBERT Council. Verify at [dbert.in/verify](https://dbert.in/verify).
 
 Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate all numbers and charts.
 
@@ -272,3 +276,13 @@ The SQLite database (`olist.db`) and raw CSVs are excluded from version control 
 Olist Brazilian E-Commerce Public Dataset
 [https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce)
 Released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+
+---
+
+## Accreditation & Credential Verification
+
+- **Author:** Kavyansh Kumar Baghel
+- **Domain Track:** Data Analyst
+- **Program:** DBERT Technical Incubation Fellowship
+- **Credential ID:** `DBERT-FELLOW-2026`
+- **Verification Portal:** [https://dbert.in/verify](https://dbert.in/verify)
