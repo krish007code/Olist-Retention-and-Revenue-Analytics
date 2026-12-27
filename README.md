@@ -2,7 +2,9 @@
 
 > End-to-end Business Intelligence pipeline on the Brazilian E-Commerce (Olist) dataset.
 
-Run `python notebooks/load_data.py` then execute `notebooks/eda.ipynb` (`jupyter nbconvert --to notebook --execute --inplace notebooks/eda.ipynb`) to regenerate all numbers and charts.
+**Internship Project** — completed as part of a data analytics internship under the mentorship of **Mr. Abhinav Sharma**, Founder & Executive Director, DBERT / DBERT Technical Council. Issued on behalf of the DBERT Council.
+
+Run `python notebooks/load_data.py` then `python notebooks/eda.py` to regenerate all numbers and charts.
 
 ---
 
