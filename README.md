@@ -284,5 +284,5 @@ Released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4
 - **Author:** Kavyansh Kumar Baghel
 - **Domain Track:** Data Analyst
 - **Program:** DBERT Technical Incubation Fellowship
-- **Credential ID:** `DBERT-FELLOW-2026`
-- **Verification Portal:** [https://dbert.in/verify](https://dbert.in/verify)
+- **Credential ID:** `DBERT-C2-I7379-487D23`
+- **Verification Portal:** [https://dbert.in/verify](https://dbert.in/verify?certid=DBERT-C2-I7379-487D23)
