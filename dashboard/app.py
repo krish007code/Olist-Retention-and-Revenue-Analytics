@@ -56,11 +56,32 @@ CSV_TABLE_MAP: dict[str, str] = {
     "olist_products_dataset": "products",
     "olist_sellers_dataset": "sellers",
     "product_category_name_translation": "category_translation",
-    # olist_geolocation_dataset is excluded — too large and not used by any
-    # dashboard query.  load_data.py still loads it for the full analysis.
+    # olist_geolocation_dataset excluded — 59 MB, not used by any dashboard query
 }
 
 
+# ---------------------------------------------------------------------------
+# Shared DB helper  (defined before bootstrap so bootstrap can clear its cache)
+# ---------------------------------------------------------------------------
+@st.cache_resource
+def get_connection() -> sqlite3.Connection:
+    """Return a cached, read-only SQLite connection."""
+    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+    return conn
+
+
+@st.cache_data(ttl=3600)
+def query(_sql: str) -> pd.DataFrame:
+    """Execute a SQL string and return a DataFrame (cached for 1 hour)."""
+    conn = get_connection()
+    return pd.read_sql(_sql, conn)
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap: build olist.db from CSVs if it doesn't exist
+# (Streamlit Cloud doesn't persist the DB between deploys — rebuilt on first
+#  run from the CSVs committed to the repo.)
+# ---------------------------------------------------------------------------
 def _bootstrap_db() -> None:
     """Build olist.db from CSVs if it is missing or empty."""
     if DB_PATH.exists() and DB_PATH.stat().st_size > 1_000_000:
@@ -81,33 +102,19 @@ def _bootstrap_db() -> None:
         st.stop()
 
     with st.spinner("Building database from CSVs — this takes about 30 seconds on first run…"):
-        conn = sqlite3.connect(str(DB_PATH))
+        db_conn = sqlite3.connect(str(DB_PATH))
         for stem, table in CSV_TABLE_MAP.items():
             csv_path = DATA_DIR / f"{stem}.csv"
             df = pd.read_csv(csv_path, low_memory=False)
             df.columns = [c.strip().lower().lstrip("\ufeff") for c in df.columns]
-            df.to_sql(table, conn, if_exists="replace", index=False)
-        conn.close()
+            df.to_sql(table, db_conn, if_exists="replace", index=False)
+        db_conn.close()
+    # Clear the cached connection so next query opens the freshly built DB
+    get_connection.clear()
+    st.rerun()
 
 
 _bootstrap_db()
-
-
-# ---------------------------------------------------------------------------
-# Shared DB helper
-# ---------------------------------------------------------------------------
-@st.cache_resource
-def get_connection() -> sqlite3.Connection:
-    """Return a cached, read-only SQLite connection."""
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
-    return conn
-
-
-@st.cache_data(ttl=3600)
-def query(_sql: str) -> pd.DataFrame:
-    """Execute a SQL string and return a DataFrame (cached for 1 hour)."""
-    conn = get_connection()
-    return pd.read_sql(_sql, conn)
 
 
 # ---------------------------------------------------------------------------
@@ -123,29 +130,13 @@ WITH delivered_payments AS (
     FROM order_payments AS op
     INNER JOIN orders AS o ON op.order_id = o.order_id
     WHERE o.order_status = 'delivered' AND op.payment_value > 0
-),
-monthly_totals AS (
-    SELECT
-        order_month,
-        ROUND(SUM(payment_value), 2) AS monthly_revenue,
-        COUNT(DISTINCT order_id) AS order_cnt
-    FROM delivered_payments
-    GROUP BY order_month
-),
-with_prev AS (
-    SELECT
-        order_month, monthly_revenue, order_cnt,
-        LAG(monthly_revenue) OVER (ORDER BY order_month) AS prev_month_revenue
-    FROM monthly_totals
 )
 SELECT
     order_month,
-    monthly_revenue,
-    order_cnt,
-    prev_month_revenue,
-    ROUND(100.0 * (monthly_revenue - prev_month_revenue) / prev_month_revenue, 2)
-        AS mom_growth_pct
-FROM with_prev
+    ROUND(SUM(payment_value), 2) AS monthly_revenue,
+    COUNT(DISTINCT order_id) AS order_cnt
+FROM delivered_payments
+GROUP BY order_month
 ORDER BY order_month
 """
 
@@ -685,6 +676,19 @@ if page == "📈 Revenue":
         df_aov = query(SQL_OVERALL_AOV)
         df_monthly = query(SQL_MONTHLY_REVENUE)
 
+    # Compute MoM growth in Python (avoids LAG() SQLite version issues)
+    df_monthly = df_monthly.sort_values("order_month").reset_index(drop=True)
+    df_monthly["prev_month_revenue"] = df_monthly["monthly_revenue"].shift(1)
+    df_monthly["mom_growth_pct"] = (
+        (df_monthly["monthly_revenue"] - df_monthly["prev_month_revenue"])
+        / df_monthly["prev_month_revenue"]
+        * 100
+    ).round(2)
+
+    if df_aov.empty or df_monthly.empty:
+        st.error("Database query returned no rows. Try rebooting the app to rebuild the database.")
+        st.stop()
+
     total_rev = df_aov["total_revenue"].iloc[0]
     total_orders = df_aov["total_orders"].iloc[0]
     overall_aov = df_aov["overall_aov"].iloc[0]
@@ -692,7 +696,7 @@ if page == "📈 Revenue":
     jan17 = df_monthly.loc[df_monthly["order_month"] == "2017-01", "monthly_revenue"]
     nov17 = df_monthly.loc[df_monthly["order_month"] == "2017-11", "monthly_revenue"]
     growth_ratio = (
-        round(nov17.iloc[0] / jan17.iloc[0], 1)
+        round(float(nov17.iloc[0]) / float(jan17.iloc[0]), 1)
         if not jan17.empty and not nov17.empty
         else "—"
     )
