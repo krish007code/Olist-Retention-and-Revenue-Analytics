@@ -10,6 +10,7 @@ Run locally:
 Deploy to Streamlit Community Cloud:
     Push this repo to GitHub and connect at https://share.streamlit.io/
     Set the main file path to: dashboard/app.py
+    The app auto-builds olist.db from the committed CSVs on first run.
 """
 
 import sqlite3
@@ -39,6 +40,57 @@ st.set_page_config(
 _HERE = Path(__file__).resolve().parent
 _PROJECT_ROOT = _HERE.parent
 DB_PATH = _PROJECT_ROOT / "olist.db"
+DATA_DIR = _PROJECT_ROOT / "data" / "archive"
+
+# ---------------------------------------------------------------------------
+# Bootstrap: build olist.db from CSVs if it doesn't exist
+# (Streamlit Cloud doesn't persist the DB between deploys, so we rebuild it
+#  on first run from the CSVs that are committed to the repo.)
+# ---------------------------------------------------------------------------
+CSV_TABLE_MAP: dict[str, str] = {
+    "olist_customers_dataset": "customers",
+    "olist_order_items_dataset": "order_items",
+    "olist_order_payments_dataset": "order_payments",
+    "olist_order_reviews_dataset": "order_reviews",
+    "olist_orders_dataset": "orders",
+    "olist_products_dataset": "products",
+    "olist_sellers_dataset": "sellers",
+    "product_category_name_translation": "category_translation",
+    # olist_geolocation_dataset is excluded — too large and not used by any
+    # dashboard query.  load_data.py still loads it for the full analysis.
+}
+
+
+def _bootstrap_db() -> None:
+    """Build olist.db from CSVs if it is missing or empty."""
+    if DB_PATH.exists() and DB_PATH.stat().st_size > 1_000_000:
+        return  # already built
+
+    missing = [
+        stem for stem in CSV_TABLE_MAP
+        if not (DATA_DIR / f"{stem}.csv").exists()
+    ]
+    if missing:
+        st.error(
+            "olist.db not found and the following CSV files are missing from "
+            f"`data/archive/`: {missing}.  "
+            "Download the dataset from "
+            "https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce "
+            "and place the CSVs in `data/archive/`."
+        )
+        st.stop()
+
+    with st.spinner("Building database from CSVs — this takes about 30 seconds on first run…"):
+        conn = sqlite3.connect(str(DB_PATH))
+        for stem, table in CSV_TABLE_MAP.items():
+            csv_path = DATA_DIR / f"{stem}.csv"
+            df = pd.read_csv(csv_path, low_memory=False)
+            df.columns = [c.strip().lower().lstrip("\ufeff") for c in df.columns]
+            df.to_sql(table, conn, if_exists="replace", index=False)
+        conn.close()
+
+
+_bootstrap_db()
 
 
 # ---------------------------------------------------------------------------
@@ -47,12 +99,6 @@ DB_PATH = _PROJECT_ROOT / "olist.db"
 @st.cache_resource
 def get_connection() -> sqlite3.Connection:
     """Return a cached, read-only SQLite connection."""
-    if not DB_PATH.exists():
-        st.error(
-            f"Database not found at `{DB_PATH}`.  "
-            "Run `python notebooks/load_data.py` first to build olist.db."
-        )
-        st.stop()
     conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
     return conn
 

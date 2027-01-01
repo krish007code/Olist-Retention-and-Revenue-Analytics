@@ -14,13 +14,13 @@ build/
 .ipynb_checkpoints/
 *.ipynb_checkpoints
 
-# Data — raw files stay local, not committed
-data/archive/
-*.csv
+# Data — raw files
+# Geolocation CSV is too large (59 MB) for GitHub — excluded
+data/archive/olist_geolocation_dataset.csv
 *.xlsx
 *.xls
 
-# Database — generated from CSVs, not committed
+# Database — too large for GitHub (107 MB); rebuilt from CSVs at app startup
 *.db
 *.sqlite
 *.sqlite3
