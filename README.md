@@ -237,6 +237,45 @@ Runs all SQL queries from `sql/`, prints findings, displays inline charts, and s
 
 The SQLite database (`olist.db`) and raw CSVs are excluded from version control via `.gitignore`.
 
+### 5. Run the interactive dashboard locally
+
+```bash
+pip install -r dashboard/requirements.txt
+streamlit run dashboard/app.py
+```
+
+Opens at `http://localhost:8501`. Requires `olist.db` to already exist (step 3).
+
+---
+
+## Deploying the Dashboard to Streamlit Community Cloud
+
+A live public URL takes about 5 minutes:
+
+1. **Push this repo to GitHub** (public or private — both work).
+2. Go to [share.streamlit.io](https://share.streamlit.io/) and click **New app**.
+3. Set:
+   - **Repository:** your GitHub repo URL
+   - **Branch:** `main`
+   - **Main file path:** `dashboard/app.py`
+4. Click **Deploy**. Streamlit will install from `dashboard/requirements.txt` automatically.
+5. The app will fail on first load because `olist.db` is not in the repo (it's in `.gitignore`).  
+   To fix this, add a [Streamlit secret](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management) or use one of these two options:
+
+   **Option A — commit a pre-built database** (simplest for submission):
+   ```bash
+   # Remove olist.db from .gitignore, then:
+   git add olist.db
+   git commit -m "add olist.db for dashboard deployment"
+   git push
+   ```
+
+   **Option B — build the DB in the cloud** (add a `packages.txt` and a startup script):  
+   Not recommended for Streamlit Cloud — the CSV files are too large to include in the repo.  
+   Use Option A for the submission live demo.
+
+6. Copy the generated `https://<your-app>.streamlit.app` URL — this is your **Live Demo URL** for submission.
+
 ---
 
 ## Project Structure
